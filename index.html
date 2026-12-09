@@ -184,11 +184,14 @@
           <div class="ai-llm" id="aiLlm" hidden><div class="ai-llm-head">大模型解读<span id="aiLlmMeta"></span></div><p id="aiLlmText"></p></div>
           <div class="ai-hint" id="aiHint" hidden></div>
           <div class="ai-settings" id="aiSettings" hidden>
-            <label>API Base<input id="aiBase" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false"></label>
-            <label>模型<input id="aiModel" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false"></label>
-            <label>API Key<input id="aiKey" type="password" placeholder="sk-..." autocomplete="off"></label>
+            <div class="ai-actions"><button id="aiMagpieBtn" class="ai-btn ai-btn-accent" type="button">用本机 Magpie</button></div>
+            <div class="ai-hint" id="aiMagpieState">正在检测本机 AI 桥…</div>
+            <label>API Base<input id="aiBase" type="text" placeholder="http://127.0.0.1:3435/v1" autocomplete="off" spellcheck="false"></label>
+            <label>模型<input id="aiModel" type="text" list="aiModelList" placeholder="workbuddy-ai/deepseek-v4.1-flash-sg" autocomplete="off" spellcheck="false"></label>
+            <datalist id="aiModelList"></datalist>
+            <label>API Key<input id="aiKey" type="password" placeholder="本机 Magpie 可留空" autocomplete="off"></label>
             <div class="ai-actions"><button id="aiSaveCfg" class="ai-btn" type="button">保存到本机</button><button id="aiClearCfg" class="ai-btn" type="button">清除</button></div>
-            <p class="ai-hint">Key 只保存在本浏览器 localStorage，不写入页面或仓库。目标接口需允许浏览器跨域访问。</p>
+            <p class="ai-hint">Key 只保存在本浏览器 localStorage，不写入页面或仓库。本机 Magpie 走 meme6-ai-bridge.command 转发，无需密钥。</p>
           </div>
           <div class="ai-log-wrap" id="aiLogWrap" hidden><div class="ai-log-head">异动记录</div><ul class="ai-log" id="aiLog"></ul></div>
         </div>
@@ -326,13 +329,15 @@
   }
 
   /* ── AI 盯盘：本地指标引擎 + 可选大模型解读 ───────────────── */
-  const AI = { minGap: 4000, lastRun: 0, timer: null, alertsOn: false, seen: new Set(), lastVerdict: null, log: [], warm: false, audio: null };
+  const AI = { minGap: 4000, lastRun: 0, timer: null, alertsOn: false, seen: new Set(), lastVerdict: null, log: [], warm: false, audio: null, magpie: { ready: false, models: [] } };
   const AI_VERDICTS = [
     { min: 45, key: 'sb', label: '强势偏多' }, { min: 15, key: 'b', label: '偏多' },
     { min: -15, key: 'n', label: '中性观望' }, { min: -45, key: 's', label: '偏空' },
     { min: -Infinity, key: 'ss', label: '强势偏空' }
   ];
   const AI_STORE_KEY = 'meme6.ai.settings';
+  const AI_MAGPIE_BASE = 'http://127.0.0.1:3435/v1';
+  const AI_MAGPIE_MODEL = 'workbuddy-ai/deepseek-v4.1-flash-sg';
   const aiStore = {
     read() { try { return JSON.parse(localStorage.getItem(AI_STORE_KEY) || '{}'); } catch { return {}; } },
     write(patchObj) { try { localStorage.setItem(AI_STORE_KEY, JSON.stringify({ ...this.read(), ...patchObj })); } catch {} },
@@ -503,9 +508,42 @@
     el.hidden = !text; el.textContent = text || ''; el.className = 'ai-hint' + (warn ? ' warn' : '');
   }
 
-  async function aiExplain() {
+  const aiIsLoopback = base => {
+    try { const h = new URL(base).hostname; return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'; } catch { return false; }
+  };
+
+  function aiResolveConfig() {
     const cfg = aiStore.read();
-    if (!cfg.key) { $('aiSettings').hidden = false; aiHint('先在设置里填写 API Key（只存本机），再点「大模型解读」。', true); return; }
+    const base = (cfg.base || (AI.magpie.ready ? AI_MAGPIE_BASE : '')).replace(/\/+$/, '');
+    const model = cfg.model || (AI.magpie.ready ? AI_MAGPIE_MODEL : 'gpt-4o-mini');
+    return { base, model, key: cfg.key || '' };
+  }
+
+  async function aiProbeMagpie() {
+    const el = $('aiMagpieState');
+    if (el) { el.textContent = '正在检测本机 AI 桥…'; el.className = 'ai-hint'; }
+    try {
+      const hres = await fetch('http://127.0.0.1:3435/health', { cache: 'no-store' });
+      const health = await hres.json().catch(() => ({}));
+      if (!hres.ok || !health.magpie) throw new Error(health.detail || 'Magpie 未运行');
+      const mres = await fetch(AI_MAGPIE_BASE + '/models', { cache: 'no-store' });
+      const data = mres.ok ? await mres.json() : { data: [] };
+      AI.magpie.models = (data.data || []).map(m => ({ id: m.id, name: m.display_name || m.id }));
+      AI.magpie.ready = true;
+      if (el) { el.textContent = `已连接本机 Magpie 路由 · ${AI.magpie.models.length} 个模型`; el.className = 'ai-hint'; }
+      $('aiModelList').innerHTML = AI.magpie.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+      return true;
+    } catch (e) {
+      AI.magpie.ready = false;
+      if (el) { el.textContent = '未检测到本机 AI 桥：双击 meme6-ai-bridge.command 后刷新本页'; el.className = 'ai-hint warn'; }
+      return false;
+    }
+  }
+
+  async function aiExplain() {
+    const cfg = aiResolveConfig();
+    if (!cfg.base) { $('aiSettings').hidden = false; aiHint('先启动本机 AI 桥（双击 meme6-ai-bridge.command）并点「用本机 Magpie」，或手动填写 API Base。', true); return; }
+    if (!cfg.key && !aiIsLoopback(cfg.base)) { $('aiSettings').hidden = false; aiHint('远程接口需要填写 API Key（只存本机）。', true); return; }
     const f = aiSnapshot();
     if (!f) { aiHint('行情样本不足，暂无法生成解读。', true); return; }
     const btn = $('aiLlmBtn');
@@ -523,12 +561,14 @@
       signals: signals.map(s => ({ tag: s.tag, text: s.text, weight: s.weight }))
     };
     try {
-      const base = (cfg.base || 'https://api.openai.com/v1').replace(/\/+$/, '');
+      const base = cfg.base;
+      const headers = { 'Content-Type': 'application/json' };
+      if (cfg.key) headers.Authorization = 'Bearer ' + cfg.key;
       const res = await fetch(base + '/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+        headers,
         body: JSON.stringify({
-          model: cfg.model || 'gpt-4o-mini', temperature: 0.4, max_tokens: 320,
+          model: cfg.model, temperature: 0.4, max_tokens: 320,
           messages: [
             { role: 'system', content: '你是加密市场盯盘助手。根据给出的指数与指标数据，用简体中文写 3 到 4 句盯盘结论：先给方向判断，再给关键依据（均线、RSI、量能、关键位），最后指出需要盯的风险点。只用给定数据，不要编造数字，不要给投资建议，不要使用列表。' },
             { role: 'user', content: JSON.stringify(payload) }
@@ -541,9 +581,10 @@
       if (!text) throw new Error('模型返回内容为空');
       $('aiLlm').hidden = false;
       $('aiLlmText').textContent = text;
-      $('aiLlmMeta').textContent = (cfg.model || 'gpt-4o-mini') + ' · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      $('aiLlmMeta').textContent = cfg.model + ' · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
     } catch (e) {
-      aiHint('大模型解读失败：' + brief(e.message) + '（检查 Base/Key，或该接口是否允许浏览器跨域）', true);
+      const localHint = aiIsLoopback(cfg.base) ? '（本机桥未启动？双击 meme6-ai-bridge.command）' : '（检查 Base/Key，或该接口是否允许浏览器跨域）';
+      aiHint('大模型解读失败：' + brief(e.message) + localHint, true);
     } finally {
       btn.disabled = false; btn.textContent = label;
     }
@@ -570,6 +611,16 @@
     $('aiRefreshBtn').addEventListener('click', () => aiRun(true));
     $('aiLlmBtn').addEventListener('click', aiExplain);
     $('aiGear').addEventListener('click', () => { $('aiSettings').hidden = !$('aiSettings').hidden; });
+    $('aiMagpieBtn').addEventListener('click', async () => {
+      const ok = AI.magpie.ready || await aiProbeMagpie();
+      const models = AI.magpie.models;
+      const pick = models.some(m => m.id === AI_MAGPIE_MODEL) ? AI_MAGPIE_MODEL : (models[0]?.id || AI_MAGPIE_MODEL);
+      $('aiBase').value = AI_MAGPIE_BASE;
+      $('aiModel').value = pick;
+      $('aiKey').value = '';
+      aiStore.write({ base: AI_MAGPIE_BASE, model: pick, key: '' });
+      aiHint(ok ? `已切换到本机 Magpie · ${pick}` : '已填入本机地址，但桥未启动：先双击 meme6-ai-bridge.command。', !ok);
+    });
     $('aiSaveCfg').addEventListener('click', () => {
       aiStore.write({ base: $('aiBase').value.trim(), model: $('aiModel').value.trim(), key: $('aiKey').value.trim() });
       aiHint('已保存到本机浏览器。');
@@ -579,6 +630,7 @@
       $('aiBase').value = ''; $('aiModel').value = ''; $('aiKey').value = '';
       $('aiLlm').hidden = true; aiHint('本机配置已清除。');
     });
+    aiProbeMagpie();
   }
 
   function sizeCanvas() {
