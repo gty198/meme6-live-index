@@ -80,6 +80,54 @@
     .meta div { padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
     .meta small { display: block; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
     .meta strong { display: block; margin-top: 3px; font-size: 11px; }
+    /* ── AI 盯盘 ─────────────────────────────── */
+    .ai { margin-bottom: 20px; border: 1px solid var(--line); border-radius: 9px; background: linear-gradient(180deg, #161b20, #12161a); overflow: hidden; }
+    .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    .ai-head h2 { margin: 0; font-size: 11px; letter-spacing: .1em; display: flex; align-items: center; gap: 7px; }
+    .ai-live { width: 6px; height: 6px; border-radius: 50%; background: var(--up); box-shadow: 0 0 0 3px rgba(141,252,168,.12); animation: aiPulse 2.4s ease-in-out infinite; }
+    @keyframes aiPulse { 50% { opacity: .35; box-shadow: 0 0 0 5px rgba(141,252,168,.04); } }
+    .ai-head-right { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; font-family: ui-monospace, monospace; }
+    .ai-gear { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0 2px; line-height: 1; }
+    .ai-gear:hover { color: var(--text); }
+    .ai-body { display: grid; gap: 10px; padding: 12px; }
+    .ai-verdict { display: flex; align-items: baseline; gap: 8px; }
+    .ai-badge { font-size: 10px; font-weight: 800; letter-spacing: .08em; padding: 3px 8px; border-radius: 999px; background: #232a31; color: var(--muted); }
+    .ai-badge.b { background: rgba(141,252,168,.13); color: var(--up); }
+    .ai-badge.sb { background: rgba(141,252,168,.24); color: var(--up); box-shadow: inset 0 0 0 1px rgba(141,252,168,.35); }
+    .ai-badge.s { background: rgba(255,98,121,.13); color: var(--down); }
+    .ai-badge.ss { background: rgba(255,98,121,.24); color: var(--down); box-shadow: inset 0 0 0 1px rgba(255,98,121,.35); }
+    .ai-score { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+    .ai-score.up { color: var(--up); } .ai-score.down { color: var(--down); }
+    .ai-unit { font-size: 9px; color: var(--muted); letter-spacing: .1em; }
+    .ai-summary { margin: 0; font-size: 11.5px; line-height: 1.75; color: #c3ccd5; }
+    .ai-signals { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+    .ai-signals li { display: grid; grid-template-columns: 46px minmax(0,1fr); gap: 8px; align-items: baseline; font-size: 10.5px; line-height: 1.5; color: #b7c1ca; }
+    .ai-tag { font-size: 9px; text-align: center; padding: 1px 0; border-radius: 4px; background: #232a31; color: var(--muted); }
+    .ai-tag.up { background: rgba(141,252,168,.12); color: var(--up); }
+    .ai-tag.down { background: rgba(255,98,121,.12); color: var(--down); }
+    .ai-signals li.ai-empty { display: block; color: var(--muted); }
+    .ai-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ai-btn { flex: 1 1 auto; min-width: 76px; padding: 7px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 10.5px; cursor: pointer; }
+    .ai-btn:hover { border-color: #39424b; }
+    .ai-btn:disabled { opacity: .55; cursor: progress; }
+    .ai-btn.on { border-color: rgba(141,252,168,.5); color: var(--up); background: rgba(141,252,168,.08); }
+    .ai-btn-accent { border-color: #3a3a24; color: var(--accent); }
+    .ai-llm { border: 1px solid #2a3138; border-radius: 7px; padding: 9px 10px; background: rgba(241,220,84,.03); }
+    .ai-llm-head { display: flex; justify-content: space-between; gap: 8px; font-size: 9px; letter-spacing: .08em; color: var(--accent); text-transform: uppercase; margin-bottom: 5px; }
+    .ai-llm-head span { color: var(--muted); text-transform: none; letter-spacing: 0; }
+    .ai-llm p { margin: 0; font-size: 11px; line-height: 1.7; color: #d6dde4; }
+    .ai-hint { font-size: 10px; line-height: 1.6; color: var(--muted); }
+    .ai-hint.warn { color: var(--down); }
+    .ai-settings { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px; }
+    .ai-settings[hidden], .ai-llm[hidden], .ai-log-wrap[hidden], .ai-hint[hidden] { display: none; }
+    .ai-settings label { display: grid; gap: 4px; font-size: 9.5px; letter-spacing: .06em; color: var(--muted); }
+    .ai-settings input { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: #0e1215; color: var(--text); font: 11px ui-monospace, monospace; }
+    .ai-settings input:focus { outline: none; border-color: #3d474f; }
+    .ai-log-wrap { border-top: 1px dashed var(--line); padding-top: 9px; }
+    .ai-log-head { font-size: 9px; letter-spacing: .1em; color: var(--muted); margin-bottom: 5px; }
+    .ai-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 132px; overflow: auto; }
+    .ai-log li { display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 7px; font-size: 10px; line-height: 1.5; color: #b7c1ca; }
+    .ai-log time { color: var(--muted); font-family: ui-monospace, monospace; }
     @media (max-width: 760px) {
       html, body { height: auto; min-height: 100%; overflow: auto; }
       .app { height: auto; min-height: 100dvh; overflow: visible; }
@@ -119,6 +167,32 @@
       </div>
     </section>
     <aside>
+      <section class="ai" id="aiPanel" aria-label="AI 盯盘">
+        <div class="ai-head">
+          <h2><span class="ai-live"></span>AI 盯盘</h2>
+          <div class="ai-head-right"><span id="aiStamp">待机</span><button id="aiGear" class="ai-gear" type="button" title="大模型设置" aria-label="大模型设置">⚙</button></div>
+        </div>
+        <div class="ai-body">
+          <div class="ai-verdict"><span class="ai-badge" id="aiBadge">待机</span><span class="ai-score" id="aiScore">—</span><span class="ai-unit">强度</span></div>
+          <p class="ai-summary" id="aiSummary">等待行情载入后开始扫描均线、RSI、量能与突破信号。</p>
+          <ul class="ai-signals" id="aiSignals"></ul>
+          <div class="ai-actions">
+            <button id="aiAlertBtn" class="ai-btn" type="button">开启异动提醒</button>
+            <button id="aiRefreshBtn" class="ai-btn" type="button">重新分析</button>
+            <button id="aiLlmBtn" class="ai-btn ai-btn-accent" type="button">大模型解读</button>
+          </div>
+          <div class="ai-llm" id="aiLlm" hidden><div class="ai-llm-head">大模型解读<span id="aiLlmMeta"></span></div><p id="aiLlmText"></p></div>
+          <div class="ai-hint" id="aiHint" hidden></div>
+          <div class="ai-settings" id="aiSettings" hidden>
+            <label>API Base<input id="aiBase" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false"></label>
+            <label>模型<input id="aiModel" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false"></label>
+            <label>API Key<input id="aiKey" type="password" placeholder="sk-..." autocomplete="off"></label>
+            <div class="ai-actions"><button id="aiSaveCfg" class="ai-btn" type="button">保存到本机</button><button id="aiClearCfg" class="ai-btn" type="button">清除</button></div>
+            <p class="ai-hint">Key 只保存在本浏览器 localStorage，不写入页面或仓库。目标接口需允许浏览器跨域访问。</p>
+          </div>
+          <div class="ai-log-wrap" id="aiLogWrap" hidden><div class="ai-log-head">异动记录</div><ul class="ai-log" id="aiLog"></ul></div>
+        </div>
+      </section>
       <div class="aside-title"><h2>指数成分</h2><span>各 16.67%</span></div>
       <div class="coins" id="coins"></div>
       <div class="method">
@@ -185,7 +259,7 @@
       const value = key => indexFromPrices(bars.map(b=>b[key]));
       return { t, o:value('o'), h:value('h'), l:value('l'), c:value('c'), v:bars.reduce((sum,b)=>sum+(b.v||0),0) };
     });
-    renderCoins(); draw();
+    renderCoins(); draw(); aiSchedule();
   }
 
   function updateHeadline() {
@@ -195,12 +269,13 @@
     $('indexPrice').textContent=index.toFixed(4);
     $('indexChange').textContent=`${change>=0?'+':''}${change.toFixed(2)}%`;
     $('indexChange').className='change '+(change>=0?'up':'down');
+    aiSchedule();
   }
 
   async function load(interval=state.interval) {
     if (state.candlesWs) { state.candlesWs.onclose=null; state.candlesWs.close(); state.candlesWs=null; }
     state.interval=interval; state.raw.clear(); state.candles=[]; state.hover=-1; state.hoverY=-1; state.panOffset=0;
-    $('intervalLabel').textContent=labels[interval]; setLoading(true); setStatus('', '载入历史行情'); draw();
+    $('intervalLabel').textContent=labels[interval]; setLoading(true); setStatus('', '载入历史行情'); draw(); aiReset('正在载入 ' + labels[interval] + ' 行情，等待样本…');
     try {
       const results=await Promise.all(ASSETS.map(async a => {
         const url=`https://data-api.binance.vision/api/v3/klines?symbol=${a.pair}&interval=${interval}&limit=300`;
@@ -248,6 +323,262 @@
       state.livePrices.set(quote.s,+quote.c); updateHeadline(); renderCoins();
     };
     ws.onclose=()=>{ if(state.liveWs===ws) setTimeout(connectLivePrices,1800); };
+  }
+
+  /* ── AI 盯盘：本地指标引擎 + 可选大模型解读 ───────────────── */
+  const AI = { minGap: 4000, lastRun: 0, timer: null, alertsOn: false, seen: new Set(), lastVerdict: null, log: [], warm: false, audio: null };
+  const AI_VERDICTS = [
+    { min: 45, key: 'sb', label: '强势偏多' }, { min: 15, key: 'b', label: '偏多' },
+    { min: -15, key: 'n', label: '中性观望' }, { min: -45, key: 's', label: '偏空' },
+    { min: -Infinity, key: 'ss', label: '强势偏空' }
+  ];
+  const AI_STORE_KEY = 'meme6.ai.settings';
+  const aiStore = {
+    read() { try { return JSON.parse(localStorage.getItem(AI_STORE_KEY) || '{}'); } catch { return {}; } },
+    write(patchObj) { try { localStorage.setItem(AI_STORE_KEY, JSON.stringify({ ...this.read(), ...patchObj })); } catch {} },
+    get alerts() { try { return localStorage.getItem('meme6.ai.alerts') === '1'; } catch { return false; } },
+    set alerts(v) { try { localStorage.setItem('meme6.ai.alerts', v ? '1' : '0'); } catch {} }
+  };
+  const esc = s => String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  const pctText = (v, d = 2) => Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%` : '—';
+  const brief = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+
+  function aiSnapshot() {
+    const all = state.candles;
+    if (all.length < 30) return null;
+    const n = all.length, last = all[n - 1];
+    const closes = all.map(c => c.c);
+    const sma = p => { if (n < p) return NaN; let s = 0; for (let i = n - p; i < n; i++) s += closes[i]; return s / p; };
+    const ma = { 5: sma(5), 10: sma(10), 19: sma(19), 60: sma(60) };
+    const rsiAt = p => calculateRSI(all, p)[n - 1];
+    const rsi = { 6: rsiAt(6), 12: rsiAt(12), 24: rsiAt(24) };
+    const volBase = all.slice(Math.max(0, n - 21), n - 1);
+    const avgVol = volBase.length ? volBase.reduce((s, b) => s + (b.v || 0), 0) / volBase.length : 0;
+    const volRatio = avgVol > 0 ? (last.v || 0) / avgVol : NaN;
+    const hi = k => { const seg = all.slice(Math.max(0, n - 1 - k), n - 1); return seg.length ? Math.max(...seg.map(b => b.h)) : NaN; };
+    const lo = k => { const seg = all.slice(Math.max(0, n - 1 - k), n - 1); return seg.length ? Math.min(...seg.map(b => b.l)) : NaN; };
+    const ret = k => (n > k ? closes[n - 1] / closes[n - 1 - k] - 1 : NaN);
+    const trs = [];
+    for (let i = Math.max(1, n - 15); i < n; i++) trs.push(Math.max(all[i].h - all[i].l, Math.abs(all[i].h - all[i - 1].c), Math.abs(all[i].l - all[i - 1].c)));
+    const atr = trs.length ? trs.reduce((a, b) => a + b, 0) / trs.length : NaN;
+    const cross = (fast, slow) => {
+      const fs = calculateSMA(all, fast), ss = calculateSMA(all, slow);
+      const f1 = fs[n - 2], s1 = ss[n - 2], f2 = fs[n - 1], s2 = ss[n - 1];
+      if (![f1, s1, f2, s2].every(Number.isFinite)) return 0;
+      if (f1 <= s1 && f2 > s2) return 1;
+      if (f1 >= s1 && f2 < s2) return -1;
+      return 0;
+    };
+    return {
+      n, last, ma, rsi, volRatio, hi20: hi(20), lo20: lo(20), hi60: hi(60), lo60: lo(60),
+      ret1: ret(1), ret3: ret(3), ret7: ret(7), atrPct: Number.isFinite(atr) ? atr / last.c * 100 : NaN,
+      cross5_19: cross(5, 19), cross10_60: cross(10, 60)
+    };
+  }
+
+  function aiSignals(f) {
+    const out = [], add = (id, tag, text, weight) => out.push({ id, tag, text, weight }), c = f.last.c;
+    if (Number.isFinite(f.ma[19])) {
+      if (c >= f.ma[19]) add('ma19', '趋势', `收盘站上 MA19（${fmtPrice(f.ma[19])}）`, 18);
+      else add('ma19', '趋势', `收盘跌破 MA19（${fmtPrice(f.ma[19])}）`, -18);
+    }
+    if (Number.isFinite(f.ma[60])) {
+      if (c >= f.ma[60]) add('ma60', '中期', `运行于 MA60（${fmtPrice(f.ma[60])}）上方`, 12);
+      else add('ma60', '中期', `运行于 MA60（${fmtPrice(f.ma[60])}）下方`, -12);
+    }
+    if ([f.ma[5], f.ma[10], f.ma[19]].every(Number.isFinite)) {
+      if (f.ma[5] > f.ma[10] && f.ma[10] > f.ma[19]) add('align', '排列', 'MA5 > MA10 > MA19，多头排列', 14);
+      else if (f.ma[5] < f.ma[10] && f.ma[10] < f.ma[19]) add('align', '排列', 'MA5 < MA10 < MA19，空头排列', -14);
+    }
+    if (f.cross5_19) add('cross519', '交叉', f.cross5_19 > 0 ? 'MA5 上穿 MA19，短线金叉' : 'MA5 下穿 MA19，短线死叉', f.cross5_19 > 0 ? 16 : -16);
+    if (f.cross10_60) add('cross1060', '交叉', f.cross10_60 > 0 ? 'MA10 上穿 MA60，中期转强' : 'MA10 下穿 MA60，中期转弱', f.cross10_60 > 0 ? 14 : -14);
+    if (Number.isFinite(f.rsi[12])) {
+      const r = f.rsi[12];
+      if (r >= 70) add('rsi-hi', '超买', `RSI12 ${r.toFixed(1)} 进入超买区，回调风险上升`, -10);
+      else if (r <= 30) add('rsi-lo', '超卖', `RSI12 ${r.toFixed(1)} 进入超卖区，存在反弹需求`, 10);
+      else if (r >= 55) add('rsi-up', '动能', `RSI12 ${r.toFixed(1)} 偏强`, 6);
+      else if (r <= 45) add('rsi-dn', '动能', `RSI12 ${r.toFixed(1)} 偏弱`, -6);
+    }
+    if (Number.isFinite(f.volRatio) && f.volRatio >= 1.6) {
+      const up = f.last.c >= f.last.o;
+      add('vol', '量能', `成交量 ${f.volRatio.toFixed(1)}× 近 20 期均量${up ? '，多头主动' : '，抛压明显'}`, up ? 12 : -12);
+    }
+    if (Number.isFinite(f.hi20) && c > f.hi20) add('brk-hi', '突破', `突破近 20 期高点 ${fmtPrice(f.hi20)}`, 15);
+    if (Number.isFinite(f.lo20) && c < f.lo20) add('brk-lo', '破位', `跌破近 20 期低点 ${fmtPrice(f.lo20)}`, -15);
+    if (Number.isFinite(f.ret1) && Math.abs(f.ret1) >= 0.03) add('impulse', '异动', `本根 ${pctText(f.ret1)} 急${f.ret1 > 0 ? '涨' : '跌'}`, f.ret1 > 0 ? 8 : -8);
+    if (Number.isFinite(f.atrPct) && f.atrPct >= 1.2) add('atr', '波动', `ATR 约 ${f.atrPct.toFixed(2)}%，波动放大`, 0);
+    return out;
+  }
+
+  function aiSummary(f, signals, verdict) {
+    const idx = f.last.c, baseChange = idx / 100 - 1;
+    const rank = signals.filter(s => s.weight).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 3).map(s => s.text);
+    const trend = Number.isFinite(f.ma[19]) ? (idx >= f.ma[19] ? '指数位于 MA19 上方' : '指数位于 MA19 下方') : '均线样本不足';
+    const parts = [`${verdict.label}：指数 ${idx.toFixed(2)}（自基期 ${pctText(baseChange)}），${trend}`];
+    if (rank.length) parts.push(rank.join('；'));
+    if (Number.isFinite(f.ret3)) parts.push(`近 3 根 ${pctText(f.ret3)}`);
+    if (Number.isFinite(f.rsi[12]) && !signals.some(s => s.id.startsWith('rsi'))) parts.push(`RSI12 ${f.rsi[12].toFixed(1)}`);
+    return parts.join('。') + '。';
+  }
+
+  function aiRender(f, signals, score, verdict, summary) {
+    const badge = $('aiBadge');
+    badge.textContent = verdict.label;
+    badge.className = 'ai-badge ' + verdict.key;
+    const sc = $('aiScore');
+    sc.textContent = (score > 0 ? '+' : '') + score;
+    sc.className = 'ai-score' + (score > 0 ? ' up' : score < 0 ? ' down' : '');
+    $('aiSummary').textContent = summary;
+    const top = signals.slice().sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 5);
+    $('aiSignals').innerHTML = top.length
+      ? top.map(s => `<li><span class="ai-tag ${s.weight > 0 ? 'up' : s.weight < 0 ? 'down' : ''}">${esc(s.tag)}</span><span>${esc(s.text)}</span></li>`).join('')
+      : '<li class="ai-empty">暂无显著异动，指数平稳运行</li>';
+    $('aiStamp').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  }
+
+  function aiReset(text) {
+    AI.lastVerdict = null; AI.warm = false; AI.seen.clear();
+    $('aiStamp').textContent = '待机';
+    $('aiBadge').textContent = '待机'; $('aiBadge').className = 'ai-badge';
+    $('aiScore').textContent = '—'; $('aiScore').className = 'ai-score';
+    $('aiSummary').textContent = text;
+    $('aiSignals').innerHTML = '';
+    $('aiLlm').hidden = true;
+  }
+
+  function aiBeep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      AI.audio = AI.audio || new Ctx();
+      const o = AI.audio.createOscillator(), g = AI.audio.createGain();
+      o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0.05;
+      o.connect(g); g.connect(AI.audio.destination);
+      o.start(); o.stop(AI.audio.currentTime + 0.12);
+    } catch {}
+  }
+
+  function aiPush(text, notify = true) {
+    AI.log.unshift({ t: Date.now(), text });
+    if (AI.log.length > 20) AI.log.length = 20;
+    $('aiLogWrap').hidden = false;
+    $('aiLog').innerHTML = AI.log.map(e => `<li><time>${new Date(e.t).toLocaleTimeString('zh-CN', { hour12: false })}</time><span>${esc(e.text)}</span></li>`).join('');
+    if (!notify || !AI.alertsOn) return;
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('MEME6 盯盘异动', { body: text, tag: 'meme6-ai-' + Date.now() }); } catch {}
+    aiBeep();
+  }
+
+  function aiCheckAlerts(f, signals, score, verdict, prevVerdict) {
+    const key = '@' + f.last.t;
+    const fresh = signals.filter(s => Math.abs(s.weight) >= 14 && !AI.seen.has(s.id + key));
+    fresh.forEach(s => AI.seen.add(s.id + key));
+    if (AI.seen.size > 400) AI.seen.clear();
+    if (!AI.warm) { AI.warm = true; aiPush('盯盘已启动，正在监控均线交叉、RSI 极值、量能与关键位突破', false); return; }
+    if (prevVerdict && prevVerdict !== verdict.key && Math.abs(score) >= 45) { aiPush(`评分 ${score > 0 ? '+' : ''}${score}，方向转为${verdict.label}`); return; }
+    if (fresh.length) aiPush(fresh.map(s => s.text).join('；'));
+    else if (Number.isFinite(f.ret1) && Math.abs(f.ret1) >= 0.05) aiPush(`单根${f.ret1 > 0 ? '急涨' : '急跌'} ${pctText(f.ret1)}`);
+  }
+
+  function aiRun(force) {
+    const f = aiSnapshot();
+    if (!f) { if (force) aiReset('行情样本不足，等待载入更多 K 线…'); return; }
+    AI.lastRun = Date.now();
+    const signals = aiSignals(f);
+    const score = Math.max(-100, Math.min(100, Math.round(signals.reduce((s, x) => s + x.weight, 0))));
+    const verdict = AI_VERDICTS.find(v => score >= v.min);
+    const prev = AI.lastVerdict;
+    AI.lastVerdict = verdict.key;
+    aiRender(f, signals, score, verdict, aiSummary(f, signals, verdict));
+    aiCheckAlerts(f, signals, score, verdict, prev);
+  }
+
+  function aiSchedule() {
+    if (AI.timer) return;
+    const wait = Math.max(0, Math.min(1500, AI.minGap - (Date.now() - AI.lastRun)));
+    AI.timer = setTimeout(() => { AI.timer = null; aiRun(); }, wait);
+  }
+
+  function aiHint(text, warn) {
+    const el = $('aiHint');
+    el.hidden = !text; el.textContent = text || ''; el.className = 'ai-hint' + (warn ? ' warn' : '');
+  }
+
+  async function aiExplain() {
+    const cfg = aiStore.read();
+    if (!cfg.key) { $('aiSettings').hidden = false; aiHint('先在设置里填写 API Key（只存本机），再点「大模型解读」。', true); return; }
+    const f = aiSnapshot();
+    if (!f) { aiHint('行情样本不足，暂无法生成解读。', true); return; }
+    const btn = $('aiLlmBtn');
+    if (btn.disabled) return;
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = '解读中…'; aiHint('');
+    const signals = aiSignals(f);
+    const num = v => Number.isFinite(v) ? +v.toFixed(4) : null;
+    const payload = {
+      index: num(f.last.c), base_change_pct: num(f.last.c / 100 - 1),
+      interval: state.interval, ma: { ma5: num(f.ma[5]), ma10: num(f.ma[10]), ma19: num(f.ma[19]), ma60: num(f.ma[60]) },
+      rsi: { rsi6: num(f.rsi[6]), rsi12: num(f.rsi[12]), rsi24: num(f.rsi[24]) },
+      volume_ratio: num(f.volRatio), ret_1: num(f.ret1), ret_3: num(f.ret3), atr_pct: num(f.atrPct),
+      high_20: num(f.hi20), low_20: num(f.lo20),
+      signals: signals.map(s => ({ tag: s.tag, text: s.text, weight: s.weight }))
+    };
+    try {
+      const base = (cfg.base || 'https://api.openai.com/v1').replace(/\/+$/, '');
+      const res = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+        body: JSON.stringify({
+          model: cfg.model || 'gpt-4o-mini', temperature: 0.4, max_tokens: 320,
+          messages: [
+            { role: 'system', content: '你是加密市场盯盘助手。根据给出的指数与指标数据，用简体中文写 3 到 4 句盯盘结论：先给方向判断，再给关键依据（均线、RSI、量能、关键位），最后指出需要盯的风险点。只用给定数据，不要编造数字，不要给投资建议，不要使用列表。' },
+            { role: 'user', content: JSON.stringify(payload) }
+          ]
+        })
+      });
+      if (!res.ok) { const body = brief(await res.text()); throw new Error('HTTP ' + res.status + (body ? ' · ' + body : '')); }
+      const json = await res.json();
+      const text = json?.choices?.[0]?.message?.content?.trim();
+      if (!text) throw new Error('模型返回内容为空');
+      $('aiLlm').hidden = false;
+      $('aiLlmText').textContent = text;
+      $('aiLlmMeta').textContent = (cfg.model || 'gpt-4o-mini') + ' · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    } catch (e) {
+      aiHint('大模型解读失败：' + brief(e.message) + '（检查 Base/Key，或该接口是否允许浏览器跨域）', true);
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  }
+
+  function initAi() {
+    AI.alertsOn = aiStore.alerts;
+    const alertBtn = $('aiAlertBtn');
+    alertBtn.classList.toggle('on', AI.alertsOn);
+    alertBtn.textContent = AI.alertsOn ? '异动提醒：开' : '开启异动提醒';
+    const cfg = aiStore.read();
+    $('aiBase').value = cfg.base || ''; $('aiModel').value = cfg.model || ''; $('aiKey').value = cfg.key || '';
+
+    alertBtn.addEventListener('click', async () => {
+      AI.alertsOn = !AI.alertsOn; aiStore.alerts = AI.alertsOn;
+      alertBtn.classList.toggle('on', AI.alertsOn);
+      alertBtn.textContent = AI.alertsOn ? '异动提醒：开' : '开启异动提醒';
+      if (AI.alertsOn) {
+        try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch {}
+        aiPush('提醒已开启：评分越过 ±45 或出现突破 / 金叉死叉时推送', false);
+        aiBeep();
+      } else aiPush('提醒已关闭', false);
+    });
+    $('aiRefreshBtn').addEventListener('click', () => aiRun(true));
+    $('aiLlmBtn').addEventListener('click', aiExplain);
+    $('aiGear').addEventListener('click', () => { $('aiSettings').hidden = !$('aiSettings').hidden; });
+    $('aiSaveCfg').addEventListener('click', () => {
+      aiStore.write({ base: $('aiBase').value.trim(), model: $('aiModel').value.trim(), key: $('aiKey').value.trim() });
+      aiHint('已保存到本机浏览器。');
+    });
+    $('aiClearCfg').addEventListener('click', () => {
+      try { localStorage.removeItem(AI_STORE_KEY); } catch {}
+      $('aiBase').value = ''; $('aiModel').value = ''; $('aiKey').value = '';
+      $('aiLlm').hidden = true; aiHint('本机配置已清除。');
+    });
   }
 
   function sizeCanvas() {
@@ -351,6 +682,7 @@
   renderCoins();
   loadLivePrices().catch(e=>console.error('实时价格初始化失败',e));
   connectLivePrices();
+  initAi();
   load();
 })();
 </script>
