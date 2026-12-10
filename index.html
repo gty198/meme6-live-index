@@ -58,6 +58,7 @@
     .range button { min-width: 42px; height: 32px; border: 0; color: var(--muted); background: transparent; border-radius: 5px; cursor: pointer; font-size: 12px; }
     .range button:hover { color: var(--text); }
     .range button.active { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px #2c333a; }
+    .range button:disabled { opacity: .28; cursor: not-allowed; }
     .chart-wrap { min-height: 0; margin: 0 12px 12px 16px; border: 1px solid var(--line); background: var(--panel); position: relative; overflow: hidden; border-radius: 9px; box-shadow: var(--shadow); }
     canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
     .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(17,20,23,.82); color: var(--muted); font-size: 13px; z-index: 3; }
@@ -157,7 +158,7 @@
     <section class="workspace">
       <div class="ticker">
         <div>
-          <div class="symbol-row"><div class="view-switch" role="group" aria-label="图表标的"><button type="button" data-view="index" class="active">MEME6</button><button type="button" data-view="btc">BTC</button></div><span>·</span><span id="intervalLabel">日线</span><span>·</span><span id="viewNote">等权指数</span><span id="panStatus">· 最新</span></div>
+          <div class="symbol-row"><div class="view-switch" role="group" aria-label="图表标的"><button type="button" data-view="index" class="active">MEME6</button><button type="button" data-view="btc">BTC</button><button type="button" data-view="fng">恐慌</button></div><span>·</span><span id="intervalLabel">日线</span><span>·</span><span id="viewNote">等权指数</span><span id="panStatus">· 最新</span></div>
           <div class="price-line"><span id="indexPrice">—</span><span id="indexChange" class="change">—</span></div>
         </div>
         <div class="range" role="group" aria-label="K线周期">
@@ -219,7 +220,9 @@
     { symbol:'FLOKI', pair:'FLOKIUSDT', logo:'assets/logos/floki.png' }, { symbol:'WIF', pair:'WIFUSDT', logo:'assets/logos/wif.png' }
   ];
   const BTC = { symbol:'BTC', pair:'BTCUSDT' };
-  const VIEWS = { index:{ label:'MEME6', note:'等权指数' }, btc:{ label:'BTC', note:'BTC/USDT · Binance' } };
+  const FNG_API = 'https://api.alternative.me/fng/';
+  const FNG_ZONES = [{ v: 25, label: '恐慌' }, { v: 50, label: '中性' }, { v: 75, label: '贪婪' }];
+  const VIEWS = { index:{ label:'MEME6', note:'等权指数' }, btc:{ label:'BTC', note:'BTC/USDT · Binance' }, fng:{ label:'恐慌指数', note:'Crypto Fear & Greed · alternative.me' } };
   const labels = { '1m':'1 分钟', '5m':'5 分钟', '15m':'15 分钟', '1h':'1 小时', '4h':'4 小时', '8h':'8 小时', '1d':'日线', '1w':'周线' };
   // This immutable UTC base keeps the headline and every chart interval on one index scale.
   const INDEX_BASE_UTC = '2026-08-26T00:00:00Z';
@@ -244,10 +247,41 @@
   function setStatus(type, text) { $('statusDot').className = 'dot ' + type; $('statusText').textContent = text; }
   function setLoading(on, text='正在合成实时指数…') { state.loading=on; $('loading').hidden=!on; $('loadingText').textContent=text; }
   // 指数用 4 位小数；BTC 用千分位 2 位小数，避免坐标轴和 OHLC 挤满。
-  const fmtChart = v => state.view === 'btc'
-    ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const fmtChart = v => state.view === 'fng' ? v.toFixed(0)
+    : state.view === 'btc' ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : v.toFixed(4);
-  const fmtAxis = v => Math.abs(v) >= 1000 ? (v / 1000).toFixed(2) + 'k' : v.toFixed(3);
+  const fmtAxis = v => state.view === 'fng' ? v.toFixed(0)
+    : Math.abs(v) >= 1000 ? (v / 1000).toFixed(2) + 'k' : v.toFixed(3);
+
+  const fngClass = v => v < 25 ? '极度恐慌' : v < 50 ? '恐慌' : v < 75 ? '贪婪' : '极度贪婪';
+  // alternative.me 每日只给一个 0-100 读数；用「昨值→今值」合成一根日 K。
+  function fngToCandles(rows) {
+    const clean = (rows || [])
+      .map(d => ({ t: +d.timestamp * 1000, v: +d.value }))
+      .filter(d => Number.isFinite(d.t) && Number.isFinite(d.v))
+      .sort((a, b) => a.t - b.t);
+    return clean.map((d, i) => {
+      const prev = i ? clean[i - 1].v : d.v;
+      return { t: d.t, o: prev, c: d.v, h: Math.max(prev, d.v), l: Math.min(prev, d.v), v: 0 };
+    });
+  }
+  function fngToWeekly(candles) {
+    const out = [];
+    for (const c of candles) {
+      const key = Math.floor(c.t / 604800000), last = out[out.length - 1];
+      if (last && last.key === key) { last.c = c.c; last.h = Math.max(last.h, c.h); last.l = Math.min(last.l, c.l); }
+      else out.push({ key, t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: 0 });
+    }
+    return out.map(({ key, ...rest }) => rest);
+  }
+  async function fetchFearGreed() {
+    const r = await fetch(`${FNG_API}?limit=0&format=json`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`恐慌指数 HTTP ${r.status}`);
+    const json = await r.json();
+    const candles = fngToCandles(json?.data);
+    if (candles.length < 30) throw new Error('恐慌指数样本不足');
+    return candles;
+  }
 
   const indexFromPrices = prices => {
     if (prices.length !== ASSETS.length || prices.some(p=>!Number.isFinite(p) || p<=0)) return NaN;
@@ -264,8 +298,8 @@
   }
 
   function aggregate() {
-    if (state.view === 'btc') {
-      state.candles = (state.raw.get(BTC.pair) || []).slice();
+    if (state.view !== 'index') {
+      state.candles = (state.raw.get(state.view === 'btc' ? BTC.pair : 'FNG') || []).slice();
       draw(); aiSchedule();
       return;
     }
@@ -282,6 +316,17 @@
   }
 
   function updateHeadline() {
+    if (state.view === 'fng') {
+      const last = state.candles.at(-1); if (!last) return;
+      const prev = state.candles.at(-2);
+      const delta = prev ? last.c - prev.c : NaN;
+      $('indexPrice').textContent = last.c.toFixed(0);
+      $('indexChange').textContent = Number.isFinite(delta) ? `${delta >= 0 ? '+' : ''}${delta.toFixed(0)} 点` : fngClass(last.c);
+      $('indexChange').className = 'change ' + (Number.isFinite(delta) ? (delta >= 0 ? 'up' : 'down') : '');
+      $('viewNote').textContent = 'Crypto Fear & Greed · ' + fngClass(last.c);
+      aiSchedule();
+      return;
+    }
     if (state.view === 'btc') {
       const price = state.livePrices.get(BTC.pair) ?? state.candles.at(-1)?.c;
       if (!Number.isFinite(price)) return;
@@ -310,11 +355,17 @@
   }
 
   async function load(interval=state.interval) {
-    if (state.candlesWs) { state.candlesWs.onclose=null; state.candlesWs.close(); state.candlesWs=null; }
+    if (state.candlesWs) { state.candlesWs.onclose=null; state.candlesWs.onerror=null; state.candlesWs.close(); state.candlesWs=null; }
     state.interval=interval; state.raw.clear(); state.candles=[]; state.hover=-1; state.hoverY=-1; state.panOffset=0;
     $('intervalLabel').textContent=labels[interval]; setLoading(true); setStatus('', '载入历史行情'); draw();
     aiReset(`正在载入 ${VIEWS[state.view].label} ${labels[interval]} 行情，等待样本…`);
     try {
+      if (state.view === 'fng') {
+        const daily = await fetchFearGreed();
+        state.raw.set('FNG', interval === '1w' ? fngToWeekly(daily) : daily);
+        aggregate(); setLoading(false); setStatus('live', '恐慌指数已更新');
+        return;
+      }
       if (state.view === 'btc') {
         state.raw.set(BTC.pair, await fetchKlines(BTC, interval));
         aggregate(); setLoading(false); connectCandles();
@@ -425,6 +476,7 @@
 
   function aiSignals(f) {
     const out = [], add = (id, tag, text, weight) => out.push({ id, tag, text, weight }), c = f.last.c;
+    const isFng = state.view === 'fng';
     if (Number.isFinite(f.ma[19])) {
       if (c >= f.ma[19]) add('ma19', '趋势', `收盘站上 MA19（${fmtPrice(f.ma[19])}）`, 18);
       else add('ma19', '趋势', `收盘跌破 MA19（${fmtPrice(f.ma[19])}）`, -18);
@@ -446,28 +498,48 @@
       else if (r >= 55) add('rsi-up', '动能', `RSI12 ${r.toFixed(1)} 偏强`, 6);
       else if (r <= 45) add('rsi-dn', '动能', `RSI12 ${r.toFixed(1)} 偏弱`, -6);
     }
-    if (Number.isFinite(f.volRatio) && f.volRatio >= 1.6) {
+    if (!isFng && Number.isFinite(f.volRatio) && f.volRatio >= 1.6) {
       const up = f.last.c >= f.last.o;
       add('vol', '量能', `成交量 ${f.volRatio.toFixed(1)}× 近 20 期均量${up ? '，多头主动' : '，抛压明显'}`, up ? 12 : -12);
     }
     if (Number.isFinite(f.hi20) && c > f.hi20) add('brk-hi', '突破', `突破近 20 期高点 ${fmtPrice(f.hi20)}`, 15);
     if (Number.isFinite(f.lo20) && c < f.lo20) add('brk-lo', '破位', `跌破近 20 期低点 ${fmtPrice(f.lo20)}`, -15);
-    if (Number.isFinite(f.ret1) && Math.abs(f.ret1) >= 0.03) add('impulse', '异动', `本根 ${pctText(f.ret1)} 急${f.ret1 > 0 ? '涨' : '跌'}`, f.ret1 > 0 ? 8 : -8);
-    if (Number.isFinite(f.atrPct) && f.atrPct >= 1.2) add('atr', '波动', `ATR 约 ${f.atrPct.toFixed(2)}%，波动放大`, 0);
+    if (!isFng && Number.isFinite(f.ret1) && Math.abs(f.ret1) >= 0.03) add('impulse', '异动', `本根 ${pctText(f.ret1)} 急${f.ret1 > 0 ? '涨' : '跌'}`, f.ret1 > 0 ? 8 : -8);
+    if (!isFng && Number.isFinite(f.atrPct) && f.atrPct >= 1.2) add('atr', '波动', `ATR 约 ${f.atrPct.toFixed(2)}%，波动放大`, 0);
+    if (isFng) {
+      const v = Math.round(c);
+      if (v >= 75) add('fng-greed', '情绪', `恐慌指数 ${v}，极度贪婪，追高风险偏大`, -10);
+      else if (v >= 50) add('fng-mild-greed', '情绪', `恐慌指数 ${v}，偏贪婪`, -4);
+      else if (v >= 25) add('fng-mild-fear', '情绪', `恐慌指数 ${v}，偏恐慌，情绪偏冷`, 4);
+      else add('fng-fear', '情绪', `恐慌指数 ${v}，极度恐慌，历史上多见于底部区域`, 10);
+      const prev = state.candles.at(-2)?.c;
+      if (Number.isFinite(prev)) {
+        const d = v - Math.round(prev);
+        if (Math.abs(d) >= 10) add('fng-jump', '异动', `单日 ${d > 0 ? '+' : ''}${d} 点，情绪快速${d > 0 ? '回暖' : '恶化'}`, d > 0 ? 6 : -6);
+      }
+    }
     return out;
   }
 
   function aiSummary(f, signals, verdict) {
-    const isBtc = state.view === 'btc';
-    const unit = isBtc ? 'BTC' : '指数';
+    const isBtc = state.view === 'btc', isFng = state.view === 'fng';
+    const unit = isFng ? '恐慌指数' : isBtc ? 'BTC' : '指数';
     const idx = f.last.c;
-    const ref = isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
-    const change = Number.isFinite(ref) && ref > 0 ? idx / ref - 1 : NaN;
+    const prevClose = state.candles.at(-2)?.c;
+    const ref = isFng ? prevClose : isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
+    const delta = Number.isFinite(ref) ? idx - ref : NaN;
+    const ratio = Number.isFinite(ref) && ref > 0 ? idx / ref - 1 : NaN;
+    const changeText = isFng ? (Number.isFinite(delta) ? `${delta >= 0 ? '+' : ''}${delta.toFixed(0)} 点` : '—') : pctText(ratio);
+    const windowLabel = isFng ? (state.interval === '1w' ? '较上周' : '较昨日') : isBtc ? '24h' : '自基期';
+    const valueText = isFng ? idx.toFixed(0) : isBtc ? idx.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : idx.toFixed(2);
     const rank = signals.filter(s => s.weight).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 3).map(s => s.text);
     const trend = Number.isFinite(f.ma[19]) ? `${unit}位于 MA19 ${idx >= f.ma[19] ? '上方' : '下方'}` : '均线样本不足';
-    const parts = [`${verdict.label}：${unit} ${isBtc ? idx.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : idx.toFixed(2)}（${isBtc ? '24h' : '自基期'} ${pctText(change)}），${trend}`];
+    const parts = [`${verdict.label}：${unit} ${valueText}（${windowLabel} ${changeText}）${isFng ? ' · ' + fngClass(idx) : ''}，${trend}`];
     if (rank.length) parts.push(rank.join('；'));
-    if (Number.isFinite(f.ret3)) parts.push(`近 3 根 ${pctText(f.ret3)}`);
+    if (isFng) {
+      const d3 = state.candles.at(-4)?.c;
+      if (Number.isFinite(d3)) parts.push(`近 3 ${state.interval === '1w' ? '周' : '日'} ${idx - d3 >= 0 ? '+' : ''}${(idx - d3).toFixed(0)} 点`);
+    } else if (Number.isFinite(f.ret3)) parts.push(`近 3 根 ${pctText(f.ret3)}`);
     if (Number.isFinite(f.rsi[12]) && !signals.some(s => s.id.startsWith('rsi'))) parts.push(`RSI12 ${f.rsi[12].toFixed(1)}`);
     return parts.join('。') + '。';
   }
@@ -603,17 +675,22 @@
     btn.disabled = true; btn.textContent = '解读中…'; aiHint('');
     const signals = aiSignals(f);
     const num = v => Number.isFinite(v) ? +v.toFixed(4) : null;
-    const isBtc = state.view === 'btc';
-    const ref = isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
+    const isBtc = state.view === 'btc', isFng = state.view === 'fng';
+    const prevClose = state.candles.at(-2)?.c;
+    const ref = isFng ? prevClose : isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
+    const changePoints = Number.isFinite(ref) ? f.last.c - ref : NaN;
     const changePct = Number.isFinite(ref) && ref > 0 ? f.last.c / ref - 1 : NaN;
     const payload = {
-      symbol: isBtc ? 'BTC/USDT' : 'MEME6 等权指数',
-      price: num(f.last.c), change_pct: num(changePct), change_window: isBtc ? '24h' : 'since base 100',
+      symbol: isFng ? 'Crypto Fear & Greed Index (0-100)' : isBtc ? 'BTC/USDT' : 'MEME6 等权指数',
+      price: num(f.last.c),
+      change: isFng ? { points: num(changePoints), window: '1d' } : { pct: num(changePct), window: isBtc ? '24h' : 'since base 100' },
       interval: state.interval, ma: { ma5: num(f.ma[5]), ma10: num(f.ma[10]), ma19: num(f.ma[19]), ma60: num(f.ma[60]) },
       rsi: { rsi6: num(f.rsi[6]), rsi12: num(f.rsi[12]), rsi24: num(f.rsi[24]) },
-      volume_ratio: num(f.volRatio), ret_1: num(f.ret1), ret_3: num(f.ret3), atr_pct: num(f.atrPct),
       high_20: num(f.hi20), low_20: num(f.lo20),
-      signals: signals.map(s => ({ tag: s.tag, text: s.text, weight: s.weight }))
+      signals: signals.map(s => ({ tag: s.tag, text: s.text, weight: s.weight })),
+      ...(isFng ? { kind: 'sentiment index 0-100 (no volume, no ATR)' } : {
+        volume_ratio: num(f.volRatio), ret_1: num(f.ret1), ret_3: num(f.ret3), atr_pct: num(f.atrPct)
+      })
     };
     try {
       const base = cfg.base;
@@ -625,7 +702,7 @@
         body: JSON.stringify({
           model: cfg.model, temperature: 0.4, max_tokens: 320,
           messages: [
-            { role: 'system', content: '你是加密市场盯盘助手。根据给出的标的与指标数据，用简体中文写 3 到 4 句盯盘结论：先给方向判断，再给关键依据（均线、RSI、量能、关键位），最后指出需要盯的风险点。只用给定数据，不要编造数字，不要给投资建议，不要使用列表。' },
+            { role: 'system', content: '你是加密市场盯盘助手。根据给出的标的与指标数据，用简体中文写 3 到 4 句盯盘结论：先给方向判断，再给关键依据（均线、RSI、量能、关键位），最后指出需要盯的风险点。如果 symbol 是 Crypto Fear & Greed Index，它是一个 0-100 的情绪指标（低=恐慌，高=贪婪），请按情绪指标解读，不要当成价格，也不要编造成交量。只用给定数据，不要给投资建议，不要使用列表。' },
             { role: 'user', content: JSON.stringify(payload) }
           ]
         })
@@ -718,17 +795,20 @@
     const {w,h}=sizeCanvas(); ctx.clearRect(0,0,w,h); const all=state.candles;
     if(!all.length) return;
     const pad={l:14,r:68,t:42,b:28}, pw=w-pad.l-pad.r;
-    const totalH=h-pad.t-pad.b,gap=12,rsiH=Math.max(66,Math.min(92,totalH*.20)),volumeH=Math.max(48,Math.min(72,totalH*.16)),priceH=Math.max(140,totalH-rsiH-volumeH-gap*2),rsiTop=pad.t+priceH+gap,volumeTop=rsiTop+rsiH+gap;
+    const showVolume=state.view!=='fng';
+    const totalH=h-pad.t-pad.b,gap=12,rsiH=Math.max(66,Math.min(92,totalH*.20)),volumeH=showVolume?Math.max(48,Math.min(72,totalH*.16)):0,priceH=Math.max(140,totalH-rsiH-volumeH-gap*(showVolume?2:1)),rsiTop=pad.t+priceH+gap,volumeTop=rsiTop+rsiH+gap;
     const visibleCount=visibleBarCount(pw,all.length), maxOffset=Math.max(0,all.length-visibleCount);
     state.panOffset=Math.max(0,Math.min(maxOffset,state.panOffset));
     const zoomText=state.zoom===1?'':' · 缩放 '+Math.round(state.zoom*100)+'%';
     $('panStatus').textContent=(state.panOffset>0?`· 历史 ${state.panOffset} 根 · 双击回最新`:'· 最新 · 按住向右拖看历史')+' · 滚轮缩放'+zoomText;
     const end=all.length-state.panOffset,start=Math.max(0,end-visibleCount),bars=all.slice(start,end),rsiSeries=RSI_CONFIG.map(r=>({...r,values:calculateRSI(all,r.period).slice(start,end)})),maSeries=MA_CONFIG.map(m=>({...m,values:calculateSMA(all,m.period).slice(start,end)})); let lo=Math.min(...bars.map(x=>x.l)), hi=Math.max(...bars.map(x=>x.h));
     const margin=(hi-lo)*.08||1; lo-=margin;hi+=margin;
+    if(state.view==='fng'){lo=Math.max(0,lo);hi=Math.min(100,hi);}
     const volumeMax=Math.max(...bars.map(b=>b.v||0))*1.08||1,y=v=>pad.t+(hi-v)/(hi-lo)*priceH,ry=v=>rsiTop+(100-v)/100*rsiH,vy=v=>volumeTop+volumeH-(v/volumeMax)*volumeH,step=pw/bars.length,body=Math.max(1,Math.min(8,step*.62));
     ctx.strokeStyle=css('--grid');ctx.lineWidth=1;ctx.fillStyle=css('--muted');ctx.font='10px ui-monospace, monospace';
     for(let i=0;i<=5;i++){const yy=pad.t+priceH*i/5;ctx.beginPath();ctx.moveTo(pad.l,yy+.5);ctx.lineTo(w-pad.r,yy+.5);ctx.stroke();const v=hi-(hi-lo)*i/5;ctx.fillText(fmtAxis(v),w-pad.r+9,yy+3);}
     for(let i=0;i<=5;i++){const x=pad.l+pw*i/5;ctx.beginPath();ctx.moveTo(x+.5,pad.t);ctx.lineTo(x+.5,volumeTop+volumeH);ctx.stroke();const idx=Math.min(bars.length-1,Math.floor((bars.length-1)*i/5)), d=new Date(bars[idx].t);let txt;if(state.interval==='1d'||state.interval==='1w')txt=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;else if(state.interval==='1h'||state.interval==='4h'||state.interval==='8h')txt=`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:00`;else txt=`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;ctx.fillText(txt,Math.min(x,w-pad.r-58),h-9);}
+    if(state.view==='fng'){FNG_ZONES.forEach(z=>{if(z.v<lo||z.v>hi)return;const yy=y(z.v);ctx.strokeStyle=z.v===50?css('--grid'):'#343b42';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(pad.l,yy+.5);ctx.lineTo(w-pad.r,yy+.5);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#5f6a74';ctx.fillText(`${z.v} ${z.label}`,pad.l+4,yy-4);});}
     bars.forEach((b,i)=>{const x=pad.l+(i+.5)*step, up=b.c>=b.o, color=up?css('--up'):css('--down');ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y(b.h));ctx.lineTo(x,y(b.l));ctx.stroke();const top=Math.min(y(b.o),y(b.c)), bh=Math.max(1,Math.abs(y(b.c)-y(b.o)));ctx.fillRect(x-body/2,top,body,bh);});
     maSeries.forEach(ma=>{ctx.strokeStyle=ma.color;ctx.lineWidth=1.35;ctx.beginPath();let begun=false;ma.values.forEach((v,i)=>{if(!Number.isFinite(v))return;const x=pad.l+(i+.5)*step,yy=y(v);if(!begun){ctx.moveTo(x,yy);begun=true;}else ctx.lineTo(x,yy);});if(begun)ctx.stroke();});ctx.lineWidth=1;
     const last=bars[bars.length-1], ly=y(last.c);ctx.strokeStyle=last.c>=last.o?css('--up'):css('--down');ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(pad.l,ly);ctx.lineTo(w-pad.r,ly);ctx.stroke();ctx.setLineDash([]);
@@ -739,9 +819,11 @@
     const active=state.hover>=0&&state.hover<bars.length?state.hover:bars.length-1, activeRSIs=rsiSeries.map(series=>({...series,value:series.values[active]})), x=pad.l+(active+.5)*step;
     let legendX=pad.l+2;ctx.font='10px ui-monospace, monospace';maSeries.forEach(ma=>{const v=ma.values[active],text=`MA${ma.period} ${Number.isFinite(v)?v.toFixed(3):'—'}`;ctx.fillStyle=ma.color;ctx.fillText(text,legendX,pad.t+11);legendX+=ctx.measureText(text).width+14;});
     let rsiLegendX=pad.l+2;ctx.font='10px ui-monospace, monospace';activeRSIs.forEach(series=>{const text=`RSI${series.period} ${Number.isFinite(series.value)?series.value.toFixed(2):'—'}`;ctx.fillStyle=series.color;ctx.fillText(text,rsiLegendX,rsiTop+11);rsiLegendX+=ctx.measureText(text).width+14;});
-    ctx.strokeStyle=css('--line');ctx.beginPath();ctx.moveTo(pad.l,volumeTop-gap/2);ctx.lineTo(w-pad.r,volumeTop-gap/2);ctx.stroke();
-    ctx.globalAlpha=.62;bars.forEach((b,i)=>{const x=pad.l+(i+.5)*step,top=vy(b.v||0);ctx.fillStyle=b.c>=b.o?css('--up'):css('--down');ctx.fillRect(x-body/2,top,body,Math.max(1,volumeTop+volumeH-top));});ctx.globalAlpha=1;
-    ctx.fillStyle=css('--muted');ctx.font='10px ui-monospace, monospace';ctx.fillText(`VOL ${formatVolume(bars[active].v)} USDT`,pad.l+2,volumeTop+11);ctx.fillText(formatVolume(volumeMax/1.08),w-pad.r+9,volumeTop+3);
+    if(showVolume){
+      ctx.strokeStyle=css('--line');ctx.beginPath();ctx.moveTo(pad.l,volumeTop-gap/2);ctx.lineTo(w-pad.r,volumeTop-gap/2);ctx.stroke();
+      ctx.globalAlpha=.62;bars.forEach((b,i)=>{const x=pad.l+(i+.5)*step,top=vy(b.v||0);ctx.fillStyle=b.c>=b.o?css('--up'):css('--down');ctx.fillRect(x-body/2,top,body,Math.max(1,volumeTop+volumeH-top));});ctx.globalAlpha=1;
+      ctx.fillStyle=css('--muted');ctx.font='10px ui-monospace, monospace';ctx.fillText(`VOL ${formatVolume(bars[active].v)} USDT`,pad.l+2,volumeTop+11);ctx.fillText(formatVolume(volumeMax/1.08),w-pad.r+9,volumeTop+3);
+    }
     if(state.hover>=0&&state.hover<bars.length){
       ctx.strokeStyle='#75808a';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(x,pad.t);ctx.lineTo(x,volumeTop+volumeH);ctx.stroke();ctx.setLineDash([]);
       if(state.hoverY>=pad.t&&state.hoverY<=pad.t+priceH){
@@ -754,8 +836,13 @@
   }
   function showOHLC(b,rsis=[],prevClose){
     if(!b)return;
+    const isFng=state.view==='fng';
     const sign=b.c>=b.o?'up':'down',change=Number.isFinite(prevClose)?(b.c/prevClose-1)*100:NaN,amplitude=Number.isFinite(prevClose)?(b.h-b.l)/prevClose*100:NaN,changeClass=change>=0?'up':'down',rsiHtml=rsis.map(r=>`<span>RSI${r.period} <b style="color:${r.color}">${Number.isFinite(r.value)?r.value.toFixed(2):'—'}</b></span>`).join('');
-    $('ohlc').innerHTML=`<span>${new Date(b.t).toLocaleString('zh-CN',{hour12:false})}</span><span>开 <b>${fmtChart(b.o)}</b></span><span>高 <b class="${sign}">${fmtChart(b.h)}</b></span><span>低 <b class="${sign}">${fmtChart(b.l)}</b></span><span>收 <b class="${sign}">${fmtChart(b.c)}</b></span><span>涨跌幅 <b class="${changeClass}">${Number.isFinite(change)?`${change>=0?'+':''}${change.toFixed(2)}%`:'—'}</b></span><span>振幅 <b>${Number.isFinite(amplitude)?amplitude.toFixed(2)+'%':'—'}</b></span>${rsiHtml}`;
+    const pts=Number.isFinite(prevClose)?b.c-prevClose:NaN;
+    const moveHtml=isFng
+      ? `<span>变化 <b class="${pts>=0?'up':'down'}">${Number.isFinite(pts)?`${pts>=0?'+':''}${pts.toFixed(0)} 点`:'—'}</b></span>`
+      : `<span>涨跌幅 <b class="${changeClass}">${Number.isFinite(change)?`${change>=0?'+':''}${change.toFixed(2)}%`:'—'}</b></span><span>振幅 <b>${Number.isFinite(amplitude)?amplitude.toFixed(2)+'%':'—'}</b></span>`;
+    $('ohlc').innerHTML=`<span>${new Date(b.t).toLocaleString('zh-CN',{hour12:false})}</span><span>开 <b>${fmtChart(b.o)}</b></span><span>高 <b class="${sign}">${fmtChart(b.h)}</b></span><span>低 <b class="${sign}">${fmtChart(b.l)}</b></span><span>收 <b class="${sign}">${fmtChart(b.c)}</b></span>${moveHtml}${rsiHtml}`;
   }
   function updatePointer(e) {
     const r=canvas.getBoundingClientRect(),pw=r.width-14-68,count=visibleBarCount(pw,state.candles.length),step=pw/Math.max(1,count);
@@ -786,6 +873,13 @@
   canvas.addEventListener('dblclick',()=>{state.panOffset=0;draw();});
   document.querySelectorAll('.range button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.interval===state.interval)return;document.querySelector('.range .active').classList.remove('active');b.classList.add('active');load(b.dataset.interval);}));
 
+  function syncRangeButtons() {
+    document.querySelectorAll('.range button').forEach(b => {
+      const daily = b.dataset.interval === '1d' || b.dataset.interval === '1w';
+      b.disabled = state.view === 'fng' && !daily;
+    });
+  }
+
   function setView(view) {
     if (!VIEWS[view] || view === state.view) return;
     state.view = view;
@@ -793,6 +887,12 @@
     document.querySelectorAll('.view-switch button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     $('viewNote').textContent = VIEWS[view].note;
     $('panStatus').textContent = '· 最新';
+    if (view === 'fng' && state.interval !== '1d' && state.interval !== '1w') {
+      state.interval = '1d';
+      document.querySelectorAll('.range button').forEach(b => b.classList.toggle('active', b.dataset.interval === '1d'));
+      $('intervalLabel').textContent = labels['1d'];
+    }
+    syncRangeButtons();
     load(state.interval);
     updateHeadline();
   }
@@ -803,8 +903,13 @@
       state.view = savedView;
       document.querySelectorAll('.view-switch button').forEach(b => b.classList.toggle('active', b.dataset.view === savedView));
       $('viewNote').textContent = VIEWS[savedView].note;
+      if (savedView === 'fng' && state.interval !== '1d' && state.interval !== '1w') {
+        state.interval = '1d';
+        document.querySelectorAll('.range button').forEach(b => b.classList.toggle('active', b.dataset.interval === '1d'));
+      }
     }
   } catch {}
+  syncRangeButtons();
   window.addEventListener('resize',draw); new ResizeObserver(draw).observe($('chartWrap'));
   renderCoins();
   loadLivePrices().catch(e=>console.error('实时价格初始化失败',e));

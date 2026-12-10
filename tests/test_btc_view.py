@@ -28,8 +28,8 @@ class BtcChartViewContractTests(unittest.TestCase):
         self.assertIn("function updateHeadline() {", HTML)
         self.assertIn("if (state.view === 'btc') {", HTML)
         self.assertIn("state.btcOpen", HTML)
-        self.assertIn("const fmtChart = v => state.view === 'btc'", HTML)
-        self.assertIn("const fmtAxis = v => Math.abs(v) >= 1000", HTML)
+        self.assertIn("const fmtChart = v => state.view === 'fng'", HTML)
+        self.assertIn("const fmtAxis = v => state.view === 'fng'", HTML)
 
     def test_view_choice_is_remembered(self):
         self.assertIn("localStorage.setItem('meme6.view', view)", HTML)
@@ -43,9 +43,9 @@ class BtcChartViewContractTests(unittest.TestCase):
         self.assertNotIn("['BTCUSDT',", HTML)
 
     def test_ai_readout_switches_wording_with_the_view(self):
-        self.assertIn("const unit = isBtc ? 'BTC' : '指数';", HTML)
-        self.assertIn("change_window: isBtc ? '24h' : 'since base 100'", HTML)
-        self.assertIn("symbol: isBtc ? 'BTC/USDT' : 'MEME6 等权指数'", HTML)
+        self.assertIn("const unit = isFng ? '恐慌指数' : isBtc ? 'BTC' : '指数';", HTML)
+        self.assertIn("window: isBtc ? '24h' : 'since base 100'", HTML)
+        self.assertIn("symbol: isFng ? 'Crypto Fear & Greed Index (0-100)' : isBtc ? 'BTC/USDT' : 'MEME6 等权指数'", HTML)
 
 
 if __name__ == "__main__":
