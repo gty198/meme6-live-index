@@ -158,7 +158,7 @@
     <section class="workspace">
       <div class="ticker">
         <div>
-          <div class="symbol-row"><div class="view-switch" role="group" aria-label="图表标的"><button type="button" data-view="index" class="active">MEME6</button><button type="button" data-view="btc">BTC</button><button type="button" data-view="fng">恐慌</button><button type="button" data-view="stock">ANT</button></div><span>·</span><span id="intervalLabel">日线</span><span>·</span><span id="viewNote">等权指数</span><span id="panStatus">· 最新</span></div>
+          <div class="symbol-row"><div class="view-switch" role="group" aria-label="图表标的"><button type="button" data-view="index" class="active">MEME6</button><button type="button" data-view="btc">BTC</button><button type="button" data-view="fng">恐慌</button><button type="button" data-view="ant">ANT</button><button type="button" data-view="amd">AMD</button></div><span>·</span><span id="intervalLabel">日线</span><span>·</span><span id="viewNote">等权指数</span><span id="panStatus">· 最新</span></div>
           <div class="price-line"><span id="indexPrice">—</span><span id="indexChange" class="change">—</span></div>
         </div>
         <div class="range" role="group" aria-label="K线周期">
@@ -220,12 +220,22 @@
     { symbol:'FLOKI', pair:'FLOKIUSDT', logo:'assets/logos/floki.png' }, { symbol:'WIF', pair:'WIFUSDT', logo:'assets/logos/wif.png' }
   ];
   const BTC = { symbol:'BTC', pair:'BTCUSDT' };
-  const STOCK = { symbol:'ANT', instId:'ANTHROPIC-USDT-SWAP', name:'Anthropic', venue:'OKX 永续', api:'https://www.okx.com' };
+  // OKX 上的两个标的共用一套取数逻辑；加新标的只要在这里加一行。
+  const OKX_MARKETS = {
+    ant: { label:'ANT', instId:'ANTHROPIC-USDT-SWAP', name:'Anthropic', venue:'OKX 永续', volUnit:'ANT' },
+    amd: { label:'AMD', instId:'XAMD-USDT', name:'AMD', venue:'OKX 代币化股票', volUnit:'USDT' }
+  };
+  const okxMarket = view => OKX_MARKETS[view] || null;
   // OKX 没有 8 小时周期，其余与本站周期一一对应。
   const OKX_BARS = { '1m':'1m', '5m':'5m', '15m':'15m', '1h':'1H', '4h':'4H', '1d':'1D', '1w':'1W' };
   const FNG_API = 'https://api.alternative.me/fng/';
   const FNG_ZONES = [{ v: 25, label: '恐慌' }, { v: 50, label: '中性' }, { v: 75, label: '贪婪' }];
-  const VIEWS = { index:{ label:'MEME6', note:'等权指数' }, btc:{ label:'BTC', note:'BTC/USDT · Binance' }, fng:{ label:'恐慌指数', note:'Crypto Fear & Greed · alternative.me' }, stock:{ label:'ANT', note:'ANT · ANTHROPIC-USDT-SWAP · OKX 永续' } };
+  const VIEWS = {
+    index:{ label:'MEME6', note:'等权指数' }, btc:{ label:'BTC', note:'BTC/USDT · Binance' },
+    fng:{ label:'恐慌指数', note:'Crypto Fear & Greed · alternative.me' },
+    ant:{ label:'ANT', note:'ANTHROPIC-USDT-SWAP · OKX 永续' },
+    amd:{ label:'AMD', note:'XAMD-USDT · OKX 代币化股票' }
+  };
   const labels = { '1m':'1 分钟', '5m':'5 分钟', '15m':'15 分钟', '1h':'1 小时', '4h':'4 小时', '8h':'8 小时', '1d':'日线', '1w':'周线' };
   // This immutable UTC base keeps the headline and every chart interval on one index scale.
   const INDEX_BASE_UTC = '2026-08-26T00:00:00Z';
@@ -236,7 +246,7 @@
   ]);
   const MA_CONFIG = [{period:5,color:'#f1dc54'},{period:10,color:'#58c8ff'},{period:19,color:'#d48aff'},{period:60,color:'#ff9f5a'}];
   const RSI_CONFIG = [{period:6,color:'#f1dc54'},{period:12,color:'#58c8ff'},{period:24,color:'#d48aff'}];
-  const state = { view:'index', interval:'1d', raw:new Map(), candles:[], livePrices:new Map(), btcOpen:NaN, stockMeta:null, stockTimer:null, candlesWs:null, liveWs:null, hover:-1, hoverY:-1, panOffset:0, zoom:1, dragging:false, dragStartX:0, dragStartOffset:0, loading:false };
+  const state = { view:'index', interval:'1d', raw:new Map(), candles:[], livePrices:new Map(), btcOpen:NaN, okxMeta:null, okxTimer:null, candlesWs:null, liveWs:null, hover:-1, hoverY:-1, panOffset:0, zoom:1, dragging:false, dragStartX:0, dragStartOffset:0, loading:false };
   const $ = id => document.getElementById(id);
   const canvas = $('chart'), ctx = canvas.getContext('2d');
   const colors = getComputedStyle(document.documentElement);
@@ -251,11 +261,11 @@
   function setLoading(on, text='正在合成实时指数…') { state.loading=on; $('loading').hidden=!on; $('loadingText').textContent=text; }
   // 指数用 4 位小数；BTC 用千分位 2 位小数，避免坐标轴和 OHLC 挤满。
   const fmtChart = v => state.view === 'fng' ? v.toFixed(0)
-    : state.view === 'stock' ? v.toFixed(2)
+    : okxMarket(state.view) ? v.toFixed(2)
     : state.view === 'btc' ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : v.toFixed(4);
   const fmtAxis = v => state.view === 'fng' ? v.toFixed(0)
-    : state.view === 'stock' ? v.toFixed(2)
+    : okxMarket(state.view) ? v.toFixed(2)
     : Math.abs(v) >= 1000 ? (v / 1000).toFixed(2) + 'k' : v.toFixed(3);
 
   const fngClass = v => v < 25 ? '极度恐慌' : v < 50 ? '恐慌' : v < 75 ? '贪婪' : '极度贪婪';
@@ -287,8 +297,9 @@
     if (candles.length < 30) throw new Error('恐慌指数样本不足');
     return candles;
   }
-  // ANT 走 OKX 永续 K 线（ANTHROPIC-USDT-SWAP），OKX 公共接口允许浏览器跨域。
+  // OKX 公共行情接口带 CORS，浏览器可直连；ANT 走永续，AMD 走代币化股票现货。
   // OKX 没有 8H 周期，这里用 4H 两根合成（8H 与 4H 的边界都在 00/04/08/12/16/20 UTC，对齐无偏移）。
+  const OKX_API = 'https://www.okx.com';
   function mergeCandles(candles, bucketMs) {
     const out = [];
     for (const c of candles) {
@@ -299,12 +310,12 @@
     }
     return out;
   }
-  async function fetchStock(interval = state.interval) {
+  async function fetchStock(market, interval = state.interval) {
     const synth8h = interval === '8h';
     const bar = synth8h ? '4H' : (OKX_BARS[interval] || '1D');
     const [cres, tres] = await Promise.all([
-      fetch(`${STOCK.api}/api/v5/market/candles?instId=${STOCK.instId}&bar=${bar}&limit=300`, { cache: 'no-store' }),
-      fetch(`${STOCK.api}/api/v5/market/ticker?instId=${STOCK.instId}`, { cache: 'no-store' })
+      fetch(`${OKX_API}/api/v5/market/candles?instId=${market.instId}&bar=${bar}&limit=300`, { cache: 'no-store' }),
+      fetch(`${OKX_API}/api/v5/market/ticker?instId=${market.instId}`, { cache: 'no-store' })
     ]);
     const cjson = await cres.json().catch(() => ({}));
     if (!cres.ok || cjson.code !== '0') throw new Error(`OKX ${cjson?.msg || cres.status}`);
@@ -316,14 +327,15 @@
     return { candles, ticker };
   }
   // OKX 没有推送式 K 线订阅，这里用 30 秒轮询保持头部和图表新鲜。
-  function startStockPoll() {
-    if (state.stockTimer) clearInterval(state.stockTimer);
-    state.stockTimer = setInterval(async () => {
-      if (state.view !== 'stock') { clearInterval(state.stockTimer); state.stockTimer = null; return; }
+  function startOkxPoll() {
+    if (state.okxTimer) clearInterval(state.okxTimer);
+    state.okxTimer = setInterval(async () => {
+      const market = okxMarket(state.view);
+      if (!market) { clearInterval(state.okxTimer); state.okxTimer = null; return; }
       try {
-        const d = await fetchStock(state.interval);
-        state.stockMeta = d;
-        state.raw.set('STOCK', d.candles);
+        const d = await fetchStock(market, state.interval);
+        state.okxMeta = d;
+        state.raw.set(state.view, d.candles);
         aggregate();
         updateHeadline();
       } catch {}
@@ -346,7 +358,7 @@
 
   function aggregate() {
     if (state.view !== 'index') {
-      const key = state.view === 'btc' ? BTC.pair : state.view === 'fng' ? 'FNG' : 'STOCK';
+      const key = state.view === 'btc' ? BTC.pair : state.view === 'fng' ? 'FNG' : state.view;
       state.candles = (state.raw.get(key) || []).slice();
       draw(); aiSchedule();
       return;
@@ -364,8 +376,9 @@
   }
 
   function updateHeadline() {
-    if (state.view === 'stock') {
-      const ticker = state.stockMeta?.ticker || {};
+    const market = okxMarket(state.view);
+    if (market) {
+      const ticker = state.okxMeta?.ticker || {};
       const last = state.candles.at(-1)?.c ?? Number(ticker.last);
       if (!Number.isFinite(last)) return;
       const open24 = Number(ticker.open24h);
@@ -373,7 +386,7 @@
       $('indexPrice').textContent = last.toFixed(2);
       $('indexChange').textContent = Number.isFinite(chg) ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '—';
       $('indexChange').className = 'change ' + (Number.isFinite(chg) ? (chg >= 0 ? 'up' : 'down') : '');
-      $('viewNote').textContent = `${STOCK.symbol} · ${STOCK.instId} · ${STOCK.venue}`;
+      $('viewNote').textContent = `${market.instId} · ${market.venue}`;
       aiSchedule();
       return;
     }
@@ -417,18 +430,19 @@
 
   async function load(interval=state.interval) {
     if (state.candlesWs) { state.candlesWs.onclose=null; state.candlesWs.onerror=null; state.candlesWs.close(); state.candlesWs=null; }
-    if (state.stockTimer) { clearInterval(state.stockTimer); state.stockTimer = null; }
+    if (state.okxTimer) { clearInterval(state.okxTimer); state.okxTimer = null; }
     state.interval=interval; state.raw.clear(); state.candles=[]; state.hover=-1; state.hoverY=-1; state.panOffset=0;
+    const market = okxMarket(state.view);
     $('intervalLabel').textContent=labels[interval]; setStatus('', '载入历史行情'); draw();
-    setLoading(true, state.view === 'stock' ? '正在获取 OKX 永续 K 线…' : state.view === 'fng' ? '正在获取恐慌指数…' : '正在合成实时指数…');
+    setLoading(true, market ? `正在获取 ${market.label} · OKX K 线…` : state.view === 'fng' ? '正在获取恐慌指数…' : '正在合成实时指数…');
     aiReset(`正在载入 ${VIEWS[state.view].label} ${labels[interval]} 行情，等待样本…`);
     try {
-      if (state.view === 'stock') {
-        const d = await fetchStock(interval);
-        state.stockMeta = d;
-        state.raw.set('STOCK', d.candles);
+      if (market) {
+        const d = await fetchStock(market, interval);
+        state.okxMeta = d;
+        state.raw.set(state.view, d.candles);
         aggregate(); setLoading(false); setStatus('live', 'OKX 行情已更新');
-        startStockPoll();
+        startOkxPoll();
         return;
       }
       if (state.view === 'fng') {
@@ -446,7 +460,7 @@
       results.forEach(([p,k])=>state.raw.set(p,k)); aggregate(); setLoading(false); connectCandles();
     } catch(e) {
       console.error(e);
-      if (state.view === 'stock') {
+      if (okxMarket(state.view)) {
         setLoading(true, 'OKX 行情加载失败：检查网络后刷新');
         setStatus('error', 'OKX 连接失败');
         return;
@@ -599,19 +613,20 @@
   }
 
   function aiSummary(f, signals, verdict) {
-    const isBtc = state.view === 'btc', isFng = state.view === 'fng', isStock = state.view === 'stock';
-    const unit = isFng ? '恐慌指数' : isStock ? STOCK.symbol : isBtc ? 'BTC' : '指数';
+    const market = okxMarket(state.view);
+    const isBtc = state.view === 'btc', isFng = state.view === 'fng';
+    const unit = isFng ? '恐慌指数' : market ? market.label : isBtc ? 'BTC' : '指数';
     const idx = f.last.c;
     const prevClose = state.candles.at(-2)?.c;
     const ref = isFng ? prevClose
-      : isStock ? (Number.isFinite(Number(state.stockMeta?.ticker?.open24h)) ? Number(state.stockMeta.ticker.open24h) : prevClose)
+      : market ? (Number.isFinite(Number(state.okxMeta?.ticker?.open24h)) ? Number(state.okxMeta.ticker.open24h) : prevClose)
       : isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
     const delta = Number.isFinite(ref) ? idx - ref : NaN;
     const ratio = Number.isFinite(ref) && ref > 0 ? idx / ref - 1 : NaN;
     const changeText = isFng ? (Number.isFinite(delta) ? `${delta >= 0 ? '+' : ''}${delta.toFixed(0)} 点` : '—') : pctText(ratio);
     const windowLabel = isFng ? (state.interval === '1w' ? '较上周' : '较昨日')
-      : isStock ? '24h' : isBtc ? '24h' : '自基期';
-    const valueText = isFng ? idx.toFixed(0) : isStock ? idx.toFixed(2)
+      : market ? '24h' : isBtc ? '24h' : '自基期';
+    const valueText = isFng ? idx.toFixed(0) : market ? idx.toFixed(2)
       : isBtc ? idx.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : idx.toFixed(2);
     const rank = signals.filter(s => s.weight).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 3).map(s => s.text);
     const trend = Number.isFinite(f.ma[19]) ? `${unit}位于 MA19 ${idx >= f.ma[19] ? '上方' : '下方'}` : '均线样本不足';
@@ -756,20 +771,21 @@
     btn.disabled = true; btn.textContent = '解读中…'; aiHint('');
     const signals = aiSignals(f);
     const num = v => Number.isFinite(v) ? +v.toFixed(4) : null;
-    const isBtc = state.view === 'btc', isFng = state.view === 'fng', isStock = state.view === 'stock';
+    const market = okxMarket(state.view);
+    const isBtc = state.view === 'btc', isFng = state.view === 'fng';
     const prevClose = state.candles.at(-2)?.c;
     const ref = isFng ? prevClose
-      : isStock ? (Number.isFinite(Number(state.stockMeta?.ticker?.open24h)) ? Number(state.stockMeta.ticker.open24h) : prevClose)
+      : market ? (Number.isFinite(Number(state.okxMeta?.ticker?.open24h)) ? Number(state.okxMeta.ticker.open24h) : prevClose)
       : isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
     const changePoints = Number.isFinite(ref) ? f.last.c - ref : NaN;
     const changePct = Number.isFinite(ref) && ref > 0 ? f.last.c / ref - 1 : NaN;
     const payload = {
       symbol: isFng ? 'Crypto Fear & Greed Index (0-100)'
-        : isStock ? 'ANT (ANTHROPIC-USDT-SWAP · OKX perpetual)'
+        : market ? `${market.label} (${market.instId} · ${market.venue})`
         : isBtc ? 'BTC/USDT' : 'MEME6 等权指数',
       price: num(f.last.c),
       change: isFng ? { points: num(changePoints), window: '1d' }
-        : { pct: num(changePct * 100), window: isStock ? '24h' : isBtc ? '24h' : 'since base 100' },
+        : { pct: num(changePct * 100), window: market ? '24h' : isBtc ? '24h' : 'since base 100' },
       interval: state.interval, ma: { ma5: num(f.ma[5]), ma10: num(f.ma[10]), ma19: num(f.ma[19]), ma60: num(f.ma[60]) },
       rsi: { rsi6: num(f.rsi[6]), rsi12: num(f.rsi[12]), rsi24: num(f.rsi[24]) },
       high_20: num(f.hi20), low_20: num(f.lo20),
@@ -908,7 +924,7 @@
     if(showVolume){
       ctx.strokeStyle=css('--line');ctx.beginPath();ctx.moveTo(pad.l,volumeTop-gap/2);ctx.lineTo(w-pad.r,volumeTop-gap/2);ctx.stroke();
       ctx.globalAlpha=.62;bars.forEach((b,i)=>{const x=pad.l+(i+.5)*step,top=vy(b.v||0);ctx.fillStyle=b.c>=b.o?css('--up'):css('--down');ctx.fillRect(x-body/2,top,body,Math.max(1,volumeTop+volumeH-top));});ctx.globalAlpha=1;
-      ctx.fillStyle=css('--muted');ctx.font='10px ui-monospace, monospace';ctx.fillText(`VOL ${formatVolume(bars[active].v)} ${state.view==='stock'?'ANT':'USDT'}`,pad.l+2,volumeTop+11);ctx.fillText(formatVolume(volumeMax/1.08),w-pad.r+9,volumeTop+3);
+      ctx.fillStyle=css('--muted');ctx.font='10px ui-monospace, monospace';ctx.fillText(`VOL ${formatVolume(bars[active].v)} ${okxMarket(state.view)?.volUnit || 'USDT'}`,pad.l+2,volumeTop+11);ctx.fillText(formatVolume(volumeMax/1.08),w-pad.r+9,volumeTop+3);
     }
     if(state.hover>=0&&state.hover<bars.length){
       ctx.strokeStyle='#75808a';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(x,pad.t);ctx.lineTo(x,volumeTop+volumeH);ctx.stroke();ctx.setLineDash([]);
