@@ -16,71 +16,14 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
-import re
 import sys
 import urllib.error
-import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_PATHS = ("/v1/chat/completions", "/v1/models", "/v1/responses", "/v1/messages")
 MAX_BODY = 2 * 1024 * 1024
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-NASDAQ_CHART = ("https://api.nasdaq.com/api/quote/{symbol}/chart"
-                "?assetclass=stocks&fromdate={frm}&todate={to}")
-SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
-
-
-def _num(value) -> float:
-    if value is None:
-        return float("nan")
-    return float(str(value).replace("$", "").replace(",", "").strip())
-
-
-def fetch_stock_chart(symbol: str) -> dict:
-    """抓纳斯达克日线，统一成 {t,o,h,l,c,v} 给前端用。"""
-    today = datetime.date.today()
-    frm = today - datetime.timedelta(days=365 * 3)
-    url = NASDAQ_CHART.format(symbol=symbol, frm=frm.isoformat(), to=today.isoformat())
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        payload = json.loads(resp.read() or b"{}")
-    data = payload.get("data") or {}
-    points = data.get("chart") or []
-    if not points:
-        raise LookupError("没有 %s 的行情数据" % symbol)
-    candles = []
-    for point in points:
-        z = point.get("z") or {}
-        try:
-            bar = {
-                "t": int(point["x"]),
-                "o": _num(z.get("open")),
-                "h": _num(z.get("high")),
-                "l": _num(z.get("low")),
-                "c": _num(z.get("close")),
-                "v": _num(z.get("volume")),
-            }
-        except (TypeError, ValueError):
-            continue
-        if all(bar[k] == bar[k] for k in ("o", "h", "l", "c")):
-            candles.append(bar)
-    if not candles:
-        raise LookupError("行情字段解析失败")
-    last = _num(data.get("lastSalePrice"))
-    if last != last:
-        last = candles[-1]["c"]
-    return {
-        "symbol": data.get("symbol") or symbol,
-        "company": data.get("company") or symbol,
-        "asOf": data.get("timeAsOf"),
-        "last": last,
-        "prevClose": _num(data.get("previousClose")),
-        "changePct": _num(str(data.get("percentageChange", "")).replace("%", "").replace("+", "")),
-        "candles": candles,
-    }
 
 
 def probe_magpie(base: str) -> tuple[bool, str]:
@@ -133,13 +76,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
             ok, detail = probe_magpie(self.magpie_base)
             self._json(200 if ok else 502, {"bridge": True, "magpie": ok, "detail": detail})
             return
-        if self.path.split("?")[0] == "/stocks/chart":
-            self._stock_chart()
-            return
         if self.path.split("?")[0] in ALLOWED_PATHS:
             self._forward("GET", None)
             return
-        self._json(404, {"error": {"message": "bridge serves /health, /stocks/chart and /v1/*"}})
+        self._json(404, {"error": {"message": "bridge serves /health and /v1/*"}})
 
     def do_POST(self) -> None:  # noqa: N802
         if self.path.split("?")[0] not in ALLOWED_PATHS:
@@ -152,19 +92,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._forward("POST", self.rfile.read(length) if length else b"")
 
     # ── proxy ──────────────────────────────────────────────────
-    def _stock_chart(self) -> None:
-        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        symbol = (params.get("symbol") or [""])[0].strip().upper()
-        if not SYMBOL_RE.match(symbol):
-            self._json(400, {"error": {"message": "symbol 不合法"}})
-            return
-        try:
-            data = fetch_stock_chart(symbol)
-        except Exception as exc:  # noqa: BLE001
-            self._json(502, {"error": {"message": "美股行情获取失败：%s" % exc}})
-            return
-        self._json(200, data)
-
     def _forward(self, method: str, body: bytes | None) -> None:
         url = self.magpie_base + self.path
         headers = {"Content-Type": self.headers.get("Content-Type", "application/json")}

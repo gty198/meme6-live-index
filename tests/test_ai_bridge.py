@@ -136,39 +136,6 @@ class BridgeRuntimeTests(unittest.TestCase):
         status, _, _ = self._request("/etc/passwd")
         self.assertEqual(status, 404)
 
-    def test_stock_chart_is_proxied_with_cors(self):
-        original = getattr(self.bridge_module, "fetch_stock_chart")
-        setattr(self.bridge_module, "fetch_stock_chart", lambda symbol: {
-            "symbol": symbol, "company": "Stub Inc", "last": 10.5, "prevClose": 10.0, "changePct": 5.0,
-            "candles": [{"t": 1, "o": 10, "h": 11, "l": 9, "c": 10.5, "v": 1000}],
-        })
-        try:
-            status, headers, body = self._request("/stocks/chart?symbol=ANT", headers={"Origin": ORIGIN})
-        finally:
-            setattr(self.bridge_module, "fetch_stock_chart", original)
-        self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Access-Control-Allow-Origin"), ORIGIN)
-        payload = json.loads(body)
-        self.assertEqual(payload["symbol"], "ANT")
-        self.assertEqual(payload["candles"][0]["c"], 10.5)
-
-    def test_stock_symbol_is_validated_before_fetching(self):
-        status, _, body = self._request("/stocks/chart?symbol=../etc/passwd", headers={"Origin": ORIGIN})
-        self.assertEqual(status, 400)
-        self.assertIn("symbol", json.loads(body)["error"]["message"])
-
-    def test_stock_upstream_failure_is_reported(self):
-        original = getattr(self.bridge_module, "fetch_stock_chart")
-        def boom(symbol):
-            raise LookupError("没有 %s 的行情数据" % symbol)
-        setattr(self.bridge_module, "fetch_stock_chart", boom)
-        try:
-            status, _, body = self._request("/stocks/chart?symbol=ZZZZ", headers={"Origin": ORIGIN})
-        finally:
-            setattr(self.bridge_module, "fetch_stock_chart", original)
-        self.assertEqual(status, 502)
-        self.assertIn("美股行情获取失败", json.loads(body)["error"]["message"])
-
 
 class MagpieWiringContractTests(unittest.TestCase):
     def setUp(self):
