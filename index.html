@@ -896,7 +896,9 @@
   function draw() {
     const {w,h}=sizeCanvas(); ctx.clearRect(0,0,w,h); const all=state.candles;
     if(!all.length) return;
-    const pad={l:14,r:68,t:42,b:28}, pw=w-pad.l-pad.r;
+    // OHLC 在窄屏会折行，顶部留白按它的实际高度走，避免压住 MA 图例。
+    const ohlcH=$('ohlc').offsetHeight||0;
+    const pad={l:14,r:68,t:Math.max(42,18+ohlcH),b:28}, pw=w-pad.l-pad.r;
     const showVolume=state.view!=='fng';
     const totalH=h-pad.t-pad.b,gap=12,rsiH=Math.max(66,Math.min(92,totalH*.20)),volumeH=showVolume?Math.max(48,Math.min(72,totalH*.16)):0,priceH=Math.max(140,totalH-rsiH-volumeH-gap*(showVolume?2:1)),rsiTop=pad.t+priceH+gap,volumeTop=rsiTop+rsiH+gap;
     const visibleCount=visibleBarCount(pw,all.length), maxOffset=Math.max(0,all.length-visibleCount);
