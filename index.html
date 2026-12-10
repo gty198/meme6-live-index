@@ -288,16 +288,29 @@
     return candles;
   }
   // ANT 走 OKX 永续 K 线（ANTHROPIC-USDT-SWAP），OKX 公共接口允许浏览器跨域。
+  // OKX 没有 8H 周期，这里用 4H 两根合成（8H 与 4H 的边界都在 00/04/08/12/16/20 UTC，对齐无偏移）。
+  function mergeCandles(candles, bucketMs) {
+    const out = [];
+    for (const c of candles) {
+      const bucket = Math.floor(c.t / bucketMs) * bucketMs, last = out[out.length - 1];
+      if (last && last.t === bucket) {
+        last.h = Math.max(last.h, c.h); last.l = Math.min(last.l, c.l); last.c = c.c; last.v += c.v;
+      } else out.push({ t: bucket, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v });
+    }
+    return out;
+  }
   async function fetchStock(interval = state.interval) {
-    const bar = OKX_BARS[interval] || '1D';
+    const synth8h = interval === '8h';
+    const bar = synth8h ? '4H' : (OKX_BARS[interval] || '1D');
     const [cres, tres] = await Promise.all([
       fetch(`${STOCK.api}/api/v5/market/candles?instId=${STOCK.instId}&bar=${bar}&limit=300`, { cache: 'no-store' }),
       fetch(`${STOCK.api}/api/v5/market/ticker?instId=${STOCK.instId}`, { cache: 'no-store' })
     ]);
     const cjson = await cres.json().catch(() => ({}));
     if (!cres.ok || cjson.code !== '0') throw new Error(`OKX ${cjson?.msg || cres.status}`);
-    const candles = (cjson.data || []).slice().reverse().map(k => ({ t:+k[0], o:+k[1], h:+k[2], l:+k[3], c:+k[4], v:+k[6] }));
+    let candles = (cjson.data || []).slice().reverse().map(k => ({ t:+k[0], o:+k[1], h:+k[2], l:+k[3], c:+k[4], v:+k[6] }));
     if (!candles.length) throw new Error('OKX 返回空 K 线');
+    if (synth8h) candles = mergeCandles(candles, 8 * 3600 * 1000);
     let ticker = null;
     try { if (tres.ok) ticker = (await tres.json())?.data?.[0] || null; } catch {}
     return { candles, ticker };
@@ -947,7 +960,6 @@
   document.querySelectorAll('.range button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.interval===state.interval)return;document.querySelector('.range .active').classList.remove('active');b.classList.add('active');load(b.dataset.interval);}));
 
   function intervalAllowed(view, interval) {
-    if (view === 'stock') return interval !== '8h';
     if (view === 'fng') return interval === '1d' || interval === '1w';
     return true;
   }
@@ -956,7 +968,7 @@
     document.querySelectorAll('.range button').forEach(b => {
       const ok = intervalAllowed(state.view, b.dataset.interval);
       b.disabled = !ok;
-      b.title = ok ? '' : (state.view === 'stock' ? 'OKX 没有 8 小时周期' : '恐慌指数只有日/周数据');
+      b.title = ok ? '' : '恐慌指数只有日/周数据';
     });
   }
 
