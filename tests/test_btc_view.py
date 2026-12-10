@@ -43,9 +43,9 @@ class BtcChartViewContractTests(unittest.TestCase):
         self.assertNotIn("['BTCUSDT',", HTML)
 
     def test_ai_readout_switches_wording_with_the_view(self):
-        self.assertIn("const unit = isFng ? '恐慌指数' : isBtc ? 'BTC' : '指数';", HTML)
-        self.assertIn("window: isBtc ? '24h' : 'since base 100'", HTML)
-        self.assertIn("symbol: isFng ? 'Crypto Fear & Greed Index (0-100)' : isBtc ? 'BTC/USDT' : 'MEME6 等权指数'", HTML)
+        self.assertIn("const unit = isFng ? '恐慌指数' : isStock ? STOCK.symbol : isBtc ? 'BTC' : '指数';", HTML)
+        self.assertIn("window: isStock ? 'prev close' : isBtc ? '24h' : 'since base 100'", HTML)
+        self.assertIn(": isBtc ? 'BTC/USDT' : 'MEME6 等权指数',", HTML)
 
 
 if __name__ == "__main__":

@@ -29,8 +29,8 @@ class FearGreedViewContractTests(unittest.TestCase):
 
     def test_intraday_intervals_are_disabled_for_a_daily_index(self):
         self.assertIn("function syncRangeButtons()", HTML)
-        self.assertIn("b.disabled = state.view === 'fng' && !daily;", HTML)
-        self.assertIn("if (view === 'fng' && state.interval !== '1d' && state.interval !== '1w')", HTML)
+        self.assertIn("const ok = intervalAllowed(state.view, b.dataset.interval);", HTML)
+        self.assertIn("if (!intervalAllowed(view, state.interval)) {", HTML)
 
     def test_volume_panel_is_hidden_because_the_index_has_no_volume(self):
         self.assertIn("const showVolume=state.view!=='fng';", HTML)
