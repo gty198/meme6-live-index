@@ -44,6 +44,10 @@
     .workspace { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
     .ticker { padding: 20px 24px 14px; display: flex; justify-content: space-between; gap: 20px; align-items: end; }
     .symbol-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .view-switch { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+    .view-switch button { border: 0; background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; padding: 3px 9px; border-radius: 5px; cursor: pointer; }
+    .view-switch button:hover { color: var(--text); }
+    .view-switch button.active { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px #2c333a; }
     .symbol { color: var(--text); font-weight: 800; font-size: 13px; letter-spacing: .08em; }
     .price-line { display: flex; align-items: baseline; gap: 12px; margin-top: 3px; }
     #indexPrice { font-size: clamp(30px, 4vw, 48px); line-height: 1; font-weight: 650; letter-spacing: -.045em; }
@@ -153,7 +157,7 @@
     <section class="workspace">
       <div class="ticker">
         <div>
-          <div class="symbol-row"><span class="symbol">MEME6</span><span>·</span><span id="intervalLabel">日线</span><span>·</span><span>等权指数</span><span id="panStatus">· 最新</span></div>
+          <div class="symbol-row"><div class="view-switch" role="group" aria-label="图表标的"><button type="button" data-view="index" class="active">MEME6</button><button type="button" data-view="btc">BTC</button></div><span>·</span><span id="intervalLabel">日线</span><span>·</span><span id="viewNote">等权指数</span><span id="panStatus">· 最新</span></div>
           <div class="price-line"><span id="indexPrice">—</span><span id="indexChange" class="change">—</span></div>
         </div>
         <div class="range" role="group" aria-label="K线周期">
@@ -214,6 +218,8 @@
     { symbol:'PEPE', pair:'PEPEUSDT', logo:'assets/logos/pepe.png' }, { symbol:'BONK', pair:'BONKUSDT', logo:'assets/logos/bonk.png' },
     { symbol:'FLOKI', pair:'FLOKIUSDT', logo:'assets/logos/floki.png' }, { symbol:'WIF', pair:'WIFUSDT', logo:'assets/logos/wif.png' }
   ];
+  const BTC = { symbol:'BTC', pair:'BTCUSDT' };
+  const VIEWS = { index:{ label:'MEME6', note:'等权指数' }, btc:{ label:'BTC', note:'BTC/USDT · Binance' } };
   const labels = { '1m':'1 分钟', '5m':'5 分钟', '15m':'15 分钟', '1h':'1 小时', '4h':'4 小时', '8h':'8 小时', '1d':'日线', '1w':'周线' };
   // This immutable UTC base keeps the headline and every chart interval on one index scale.
   const INDEX_BASE_UTC = '2026-08-26T00:00:00Z';
@@ -224,7 +230,7 @@
   ]);
   const MA_CONFIG = [{period:5,color:'#f1dc54'},{period:10,color:'#58c8ff'},{period:19,color:'#d48aff'},{period:60,color:'#ff9f5a'}];
   const RSI_CONFIG = [{period:6,color:'#f1dc54'},{period:12,color:'#58c8ff'},{period:24,color:'#d48aff'}];
-  const state = { interval:'1d', raw:new Map(), candles:[], livePrices:new Map(), candlesWs:null, liveWs:null, hover:-1, hoverY:-1, panOffset:0, zoom:1, dragging:false, dragStartX:0, dragStartOffset:0, loading:false };
+  const state = { view:'index', interval:'1d', raw:new Map(), candles:[], livePrices:new Map(), btcOpen:NaN, candlesWs:null, liveWs:null, hover:-1, hoverY:-1, panOffset:0, zoom:1, dragging:false, dragStartX:0, dragStartOffset:0, loading:false };
   const $ = id => document.getElementById(id);
   const canvas = $('chart'), ctx = canvas.getContext('2d');
   const colors = getComputedStyle(document.documentElement);
@@ -237,6 +243,11 @@
   }
   function setStatus(type, text) { $('statusDot').className = 'dot ' + type; $('statusText').textContent = text; }
   function setLoading(on, text='正在合成实时指数…') { state.loading=on; $('loading').hidden=!on; $('loadingText').textContent=text; }
+  // 指数用 4 位小数；BTC 用千分位 2 位小数，避免坐标轴和 OHLC 挤满。
+  const fmtChart = v => state.view === 'btc'
+    ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : v.toFixed(4);
+  const fmtAxis = v => Math.abs(v) >= 1000 ? (v / 1000).toFixed(2) + 'k' : v.toFixed(3);
 
   const indexFromPrices = prices => {
     if (prices.length !== ASSETS.length || prices.some(p=>!Number.isFinite(p) || p<=0)) return NaN;
@@ -253,6 +264,11 @@
   }
 
   function aggregate() {
+    if (state.view === 'btc') {
+      state.candles = (state.raw.get(BTC.pair) || []).slice();
+      draw(); aiSchedule();
+      return;
+    }
     if (ASSETS.some(a => !state.raw.get(a.pair)?.length)) return;
     const maps = ASSETS.map(a => new Map(state.raw.get(a.pair).map(k => [k.t,k])));
     const common = [...maps[0].keys()].filter(t => maps.every(m => m.has(t))).sort((a,b)=>a-b);
@@ -266,6 +282,16 @@
   }
 
   function updateHeadline() {
+    if (state.view === 'btc') {
+      const price = state.livePrices.get(BTC.pair) ?? state.candles.at(-1)?.c;
+      if (!Number.isFinite(price)) return;
+      const change = Number.isFinite(state.btcOpen) && state.btcOpen > 0 ? (price / state.btcOpen - 1) * 100 : NaN;
+      $('indexPrice').textContent = price >= 1000 ? price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmtPrice(price);
+      $('indexChange').textContent = Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}%` : '—';
+      $('indexChange').className = 'change ' + (Number.isFinite(change) ? (change >= 0 ? 'up' : 'down') : '');
+      aiSchedule();
+      return;
+    }
     const prices=ASSETS.map(a=>state.livePrices.get(a.pair));
     const index=indexFromPrices(prices); if(!Number.isFinite(index)) return;
     const change=(index/100-1)*100;
@@ -275,18 +301,26 @@
     aiSchedule();
   }
 
+  async function fetchKlines(asset, interval) {
+    const url=`https://data-api.binance.vision/api/v3/klines?symbol=${asset.pair}&interval=${interval}&limit=300`;
+    const r=await fetch(url); if(!r.ok) throw new Error(`${asset.symbol} HTTP ${r.status}`);
+    const json=await r.json();
+    if (!Array.isArray(json)) throw new Error(`${asset.symbol} 行情接口返回异常：${json?.msg || '不是K线数组'}`);
+    return json.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7]}));
+  }
+
   async function load(interval=state.interval) {
     if (state.candlesWs) { state.candlesWs.onclose=null; state.candlesWs.close(); state.candlesWs=null; }
     state.interval=interval; state.raw.clear(); state.candles=[]; state.hover=-1; state.hoverY=-1; state.panOffset=0;
-    $('intervalLabel').textContent=labels[interval]; setLoading(true); setStatus('', '载入历史行情'); draw(); aiReset('正在载入 ' + labels[interval] + ' 行情，等待样本…');
+    $('intervalLabel').textContent=labels[interval]; setLoading(true); setStatus('', '载入历史行情'); draw();
+    aiReset(`正在载入 ${VIEWS[state.view].label} ${labels[interval]} 行情，等待样本…`);
     try {
-      const results=await Promise.all(ASSETS.map(async a => {
-        const url=`https://data-api.binance.vision/api/v3/klines?symbol=${a.pair}&interval=${interval}&limit=300`;
-        const r=await fetch(url); if(!r.ok) throw new Error(`${a.symbol} HTTP ${r.status}`);
-        const json=await r.json();
-        if (!Array.isArray(json)) throw new Error(`${a.symbol} 行情接口返回异常：${json?.msg || '不是K线数组'}`);
-        return [a.pair,json.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7]}))];
-      }));
+      if (state.view === 'btc') {
+        state.raw.set(BTC.pair, await fetchKlines(BTC, interval));
+        aggregate(); setLoading(false); connectCandles();
+        return;
+      }
+      const results=await Promise.all(ASSETS.map(async a => [a.pair, await fetchKlines(a, interval)]));
       results.forEach(([p,k])=>state.raw.set(p,k)); aggregate(); setLoading(false); connectCandles();
     } catch(e) {
       console.error(e); setLoading(true, '行情载入失败，请检查网络后刷新'); setStatus('error','连接失败');
@@ -294,7 +328,9 @@
   }
 
   function connectCandles() {
-    const streams=ASSETS.map(a=>`${a.pair.toLowerCase()}@kline_${state.interval}`).join('/');
+    const streams = state.view === 'btc'
+      ? `${BTC.pair.toLowerCase()}@kline_${state.interval}`
+      : ASSETS.map(a=>`${a.pair.toLowerCase()}@kline_${state.interval}`).join('/');
     const ws=new WebSocket(`wss://data-stream.binance.vision/stream?streams=${streams}`); state.candlesWs=ws;
     ws.onopen=()=>setStatus('live','实时更新中');
     ws.onmessage=e=>{
@@ -309,21 +345,27 @@
   }
 
   async function loadLivePrices() {
-    const symbols=encodeURIComponent(JSON.stringify(ASSETS.map(a=>a.pair)));
+    const symbols=encodeURIComponent(JSON.stringify([...ASSETS.map(a=>a.pair), BTC.pair]));
     const r=await fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbols=${symbols}`);
     if (!r.ok) throw new Error(`实时价格 HTTP ${r.status}`);
     const quotes=await r.json();
     if (!Array.isArray(quotes)) throw new Error('实时价格接口返回异常');
     quotes.forEach(q=>state.livePrices.set(q.symbol,+q.price));
+    try {
+      const br = await fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${BTC.pair}`);
+      if (br.ok) { const b = await br.json(); state.btcOpen = +b.openPrice; if (+b.lastPrice) state.livePrices.set(BTC.pair, +b.lastPrice); }
+    } catch {}
     updateHeadline(); renderCoins();
   }
 
   function connectLivePrices() {
-    const streams=ASSETS.map(a=>`${a.pair.toLowerCase()}@miniTicker`).join('/');
+    const streams=[...ASSETS.map(a=>`${a.pair.toLowerCase()}@miniTicker`), `${BTC.pair.toLowerCase()}@miniTicker`].join('/');
     const ws=new WebSocket(`wss://data-stream.binance.vision/stream?streams=${streams}`); state.liveWs=ws;
     ws.onmessage=e=>{
       const quote=JSON.parse(e.data).data; if(!quote?.s || !quote?.c) return;
-      state.livePrices.set(quote.s,+quote.c); updateHeadline(); renderCoins();
+      state.livePrices.set(quote.s,+quote.c);
+      if (quote.s === BTC.pair && +quote.o > 0) state.btcOpen = +quote.o;
+      updateHeadline(); renderCoins();
     };
     ws.onclose=()=>{ if(state.liveWs===ws) setTimeout(connectLivePrices,1800); };
   }
@@ -416,10 +458,14 @@
   }
 
   function aiSummary(f, signals, verdict) {
-    const idx = f.last.c, baseChange = idx / 100 - 1;
+    const isBtc = state.view === 'btc';
+    const unit = isBtc ? 'BTC' : '指数';
+    const idx = f.last.c;
+    const ref = isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
+    const change = Number.isFinite(ref) && ref > 0 ? idx / ref - 1 : NaN;
     const rank = signals.filter(s => s.weight).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 3).map(s => s.text);
-    const trend = Number.isFinite(f.ma[19]) ? (idx >= f.ma[19] ? '指数位于 MA19 上方' : '指数位于 MA19 下方') : '均线样本不足';
-    const parts = [`${verdict.label}：指数 ${idx.toFixed(2)}（自基期 ${pctText(baseChange)}），${trend}`];
+    const trend = Number.isFinite(f.ma[19]) ? `${unit}位于 MA19 ${idx >= f.ma[19] ? '上方' : '下方'}` : '均线样本不足';
+    const parts = [`${verdict.label}：${unit} ${isBtc ? idx.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : idx.toFixed(2)}（${isBtc ? '24h' : '自基期'} ${pctText(change)}），${trend}`];
     if (rank.length) parts.push(rank.join('；'));
     if (Number.isFinite(f.ret3)) parts.push(`近 3 根 ${pctText(f.ret3)}`);
     if (Number.isFinite(f.rsi[12]) && !signals.some(s => s.id.startsWith('rsi'))) parts.push(`RSI12 ${f.rsi[12].toFixed(1)}`);
@@ -478,7 +524,12 @@
     const fresh = signals.filter(s => Math.abs(s.weight) >= 14 && !AI.seen.has(s.id + key));
     fresh.forEach(s => AI.seen.add(s.id + key));
     if (AI.seen.size > 400) AI.seen.clear();
-    if (!AI.warm) { AI.warm = true; aiPush('盯盘已启动，正在监控均线交叉、RSI 极值、量能与关键位突破', false); return; }
+    if (!AI.warm) {
+      AI.warm = true;
+      const startText = '盯盘已启动，正在监控均线交叉、RSI 极值、量能与关键位突破';
+      if (AI.log[0]?.text !== startText) aiPush(startText, false);
+      return;
+    }
     if (prevVerdict && prevVerdict !== verdict.key && Math.abs(score) >= 45) { aiPush(`评分 ${score > 0 ? '+' : ''}${score}，方向转为${verdict.label}`); return; }
     if (fresh.length) aiPush(fresh.map(s => s.text).join('；'));
     else if (Number.isFinite(f.ret1) && Math.abs(f.ret1) >= 0.05) aiPush(`单根${f.ret1 > 0 ? '急涨' : '急跌'} ${pctText(f.ret1)}`);
@@ -552,8 +603,12 @@
     btn.disabled = true; btn.textContent = '解读中…'; aiHint('');
     const signals = aiSignals(f);
     const num = v => Number.isFinite(v) ? +v.toFixed(4) : null;
+    const isBtc = state.view === 'btc';
+    const ref = isBtc ? (Number.isFinite(state.btcOpen) ? state.btcOpen : state.candles[0]?.o) : 100;
+    const changePct = Number.isFinite(ref) && ref > 0 ? f.last.c / ref - 1 : NaN;
     const payload = {
-      index: num(f.last.c), base_change_pct: num(f.last.c / 100 - 1),
+      symbol: isBtc ? 'BTC/USDT' : 'MEME6 等权指数',
+      price: num(f.last.c), change_pct: num(changePct), change_window: isBtc ? '24h' : 'since base 100',
       interval: state.interval, ma: { ma5: num(f.ma[5]), ma10: num(f.ma[10]), ma19: num(f.ma[19]), ma60: num(f.ma[60]) },
       rsi: { rsi6: num(f.rsi[6]), rsi12: num(f.rsi[12]), rsi24: num(f.rsi[24]) },
       volume_ratio: num(f.volRatio), ret_1: num(f.ret1), ret_3: num(f.ret3), atr_pct: num(f.atrPct),
@@ -570,7 +625,7 @@
         body: JSON.stringify({
           model: cfg.model, temperature: 0.4, max_tokens: 320,
           messages: [
-            { role: 'system', content: '你是加密市场盯盘助手。根据给出的指数与指标数据，用简体中文写 3 到 4 句盯盘结论：先给方向判断，再给关键依据（均线、RSI、量能、关键位），最后指出需要盯的风险点。只用给定数据，不要编造数字，不要给投资建议，不要使用列表。' },
+            { role: 'system', content: '你是加密市场盯盘助手。根据给出的标的与指标数据，用简体中文写 3 到 4 句盯盘结论：先给方向判断，再给关键依据（均线、RSI、量能、关键位），最后指出需要盯的风险点。只用给定数据，不要编造数字，不要给投资建议，不要使用列表。' },
             { role: 'user', content: JSON.stringify(payload) }
           ]
         })
@@ -672,7 +727,7 @@
     const margin=(hi-lo)*.08||1; lo-=margin;hi+=margin;
     const volumeMax=Math.max(...bars.map(b=>b.v||0))*1.08||1,y=v=>pad.t+(hi-v)/(hi-lo)*priceH,ry=v=>rsiTop+(100-v)/100*rsiH,vy=v=>volumeTop+volumeH-(v/volumeMax)*volumeH,step=pw/bars.length,body=Math.max(1,Math.min(8,step*.62));
     ctx.strokeStyle=css('--grid');ctx.lineWidth=1;ctx.fillStyle=css('--muted');ctx.font='10px ui-monospace, monospace';
-    for(let i=0;i<=5;i++){const yy=pad.t+priceH*i/5;ctx.beginPath();ctx.moveTo(pad.l,yy+.5);ctx.lineTo(w-pad.r,yy+.5);ctx.stroke();const v=hi-(hi-lo)*i/5;ctx.fillText(v.toFixed(3),w-pad.r+9,yy+3);}
+    for(let i=0;i<=5;i++){const yy=pad.t+priceH*i/5;ctx.beginPath();ctx.moveTo(pad.l,yy+.5);ctx.lineTo(w-pad.r,yy+.5);ctx.stroke();const v=hi-(hi-lo)*i/5;ctx.fillText(fmtAxis(v),w-pad.r+9,yy+3);}
     for(let i=0;i<=5;i++){const x=pad.l+pw*i/5;ctx.beginPath();ctx.moveTo(x+.5,pad.t);ctx.lineTo(x+.5,volumeTop+volumeH);ctx.stroke();const idx=Math.min(bars.length-1,Math.floor((bars.length-1)*i/5)), d=new Date(bars[idx].t);let txt;if(state.interval==='1d'||state.interval==='1w')txt=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;else if(state.interval==='1h'||state.interval==='4h'||state.interval==='8h')txt=`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:00`;else txt=`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;ctx.fillText(txt,Math.min(x,w-pad.r-58),h-9);}
     bars.forEach((b,i)=>{const x=pad.l+(i+.5)*step, up=b.c>=b.o, color=up?css('--up'):css('--down');ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y(b.h));ctx.lineTo(x,y(b.l));ctx.stroke();const top=Math.min(y(b.o),y(b.c)), bh=Math.max(1,Math.abs(y(b.c)-y(b.o)));ctx.fillRect(x-body/2,top,body,bh);});
     maSeries.forEach(ma=>{ctx.strokeStyle=ma.color;ctx.lineWidth=1.35;ctx.beginPath();let begun=false;ma.values.forEach((v,i)=>{if(!Number.isFinite(v))return;const x=pad.l+(i+.5)*step,yy=y(v);if(!begun){ctx.moveTo(x,yy);begun=true;}else ctx.lineTo(x,yy);});if(begun)ctx.stroke();});ctx.lineWidth=1;
@@ -690,7 +745,7 @@
     if(state.hover>=0&&state.hover<bars.length){
       ctx.strokeStyle='#75808a';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(x,pad.t);ctx.lineTo(x,volumeTop+volumeH);ctx.stroke();ctx.setLineDash([]);
       if(state.hoverY>=pad.t&&state.hoverY<=pad.t+priceH){
-        const crossY=state.hoverY,crossValue=hi-((crossY-pad.t)/priceH)*(hi-lo),label=crossValue.toFixed(4),boxW=62,boxH=18,boxX=w-pad.r+3,boxY=Math.max(pad.t,Math.min(pad.t+priceH-boxH,crossY-boxH/2));
+        const crossY=state.hoverY,crossValue=hi-((crossY-pad.t)/priceH)*(hi-lo),label=fmtChart(crossValue),boxW=state.view==='btc'?86:62,boxH=18,boxX=w-pad.r+3,boxY=Math.max(pad.t,Math.min(pad.t+priceH-boxH,crossY-boxH/2));
         ctx.strokeStyle='#9aa4ad';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(pad.l,crossY+.5);ctx.lineTo(w-pad.r,crossY+.5);ctx.stroke();ctx.setLineDash([]);
         ctx.fillStyle='#66717b';ctx.fillRect(boxX,boxY,boxW,boxH);ctx.fillStyle='#ffffff';ctx.font='10px ui-monospace, monospace';ctx.textBaseline='middle';ctx.fillText(label,boxX+5,boxY+boxH/2+.5);ctx.textBaseline='alphabetic';
       }
@@ -700,7 +755,7 @@
   function showOHLC(b,rsis=[],prevClose){
     if(!b)return;
     const sign=b.c>=b.o?'up':'down',change=Number.isFinite(prevClose)?(b.c/prevClose-1)*100:NaN,amplitude=Number.isFinite(prevClose)?(b.h-b.l)/prevClose*100:NaN,changeClass=change>=0?'up':'down',rsiHtml=rsis.map(r=>`<span>RSI${r.period} <b style="color:${r.color}">${Number.isFinite(r.value)?r.value.toFixed(2):'—'}</b></span>`).join('');
-    $('ohlc').innerHTML=`<span>${new Date(b.t).toLocaleString('zh-CN',{hour12:false})}</span><span>开 <b>${b.o.toFixed(4)}</b></span><span>高 <b class="${sign}">${b.h.toFixed(4)}</b></span><span>低 <b class="${sign}">${b.l.toFixed(4)}</b></span><span>收 <b class="${sign}">${b.c.toFixed(4)}</b></span><span>涨跌幅 <b class="${changeClass}">${Number.isFinite(change)?`${change>=0?'+':''}${change.toFixed(2)}%`:'—'}</b></span><span>振幅 <b>${Number.isFinite(amplitude)?amplitude.toFixed(2)+'%':'—'}</b></span>${rsiHtml}`;
+    $('ohlc').innerHTML=`<span>${new Date(b.t).toLocaleString('zh-CN',{hour12:false})}</span><span>开 <b>${fmtChart(b.o)}</b></span><span>高 <b class="${sign}">${fmtChart(b.h)}</b></span><span>低 <b class="${sign}">${fmtChart(b.l)}</b></span><span>收 <b class="${sign}">${fmtChart(b.c)}</b></span><span>涨跌幅 <b class="${changeClass}">${Number.isFinite(change)?`${change>=0?'+':''}${change.toFixed(2)}%`:'—'}</b></span><span>振幅 <b>${Number.isFinite(amplitude)?amplitude.toFixed(2)+'%':'—'}</b></span>${rsiHtml}`;
   }
   function updatePointer(e) {
     const r=canvas.getBoundingClientRect(),pw=r.width-14-68,count=visibleBarCount(pw,state.candles.length),step=pw/Math.max(1,count);
@@ -730,6 +785,26 @@
   canvas.addEventListener('wheel',zoomAtPointer,{passive:false});
   canvas.addEventListener('dblclick',()=>{state.panOffset=0;draw();});
   document.querySelectorAll('.range button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.interval===state.interval)return;document.querySelector('.range .active').classList.remove('active');b.classList.add('active');load(b.dataset.interval);}));
+
+  function setView(view) {
+    if (!VIEWS[view] || view === state.view) return;
+    state.view = view;
+    try { localStorage.setItem('meme6.view', view); } catch {}
+    document.querySelectorAll('.view-switch button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    $('viewNote').textContent = VIEWS[view].note;
+    $('panStatus').textContent = '· 最新';
+    load(state.interval);
+    updateHeadline();
+  }
+  document.querySelectorAll('.view-switch button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  try {
+    const savedView = localStorage.getItem('meme6.view');
+    if (VIEWS[savedView]) {
+      state.view = savedView;
+      document.querySelectorAll('.view-switch button').forEach(b => b.classList.toggle('active', b.dataset.view === savedView));
+      $('viewNote').textContent = VIEWS[savedView].note;
+    }
+  } catch {}
   window.addEventListener('resize',draw); new ResizeObserver(draw).observe($('chartWrap'));
   renderCoins();
   loadLivePrices().catch(e=>console.error('实时价格初始化失败',e));

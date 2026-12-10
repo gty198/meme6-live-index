@@ -35,13 +35,14 @@ class AiWatchPanelContractTests(unittest.TestCase):
     def test_watch_runs_when_quotes_or_bars_update(self):
         self.assertIn("renderCoins(); draw(); aiSchedule();", HTML)
         self.assertIn("$('indexChange').className='change '+(change>=0?'up':'down');\n    aiSchedule();", HTML)
-        self.assertIn("aiReset('正在载入 ' + labels[interval] + ' 行情，等待样本…');", HTML)
+        self.assertIn("aiReset(`正在载入 ${VIEWS[state.view].label} ${labels[interval]} 行情，等待样本…`);", HTML)
         self.assertIn("initAi();", HTML)
 
     def test_alerts_are_opt_in_and_never_fire_on_first_scan(self):
         self.assertIn("AI.alertsOn = aiStore.alerts;", HTML)
         self.assertIn("Notification.requestPermission()", HTML)
-        self.assertIn("if (!AI.warm) { AI.warm = true; aiPush(", HTML)
+        self.assertIn("if (!AI.warm) {", HTML)
+        self.assertIn("if (AI.log[0]?.text !== startText) aiPush(startText, false);", HTML)
 
     def test_llm_key_is_user_supplied_and_stored_locally(self):
         self.assertIn("const AI_STORE_KEY = 'meme6.ai.settings';", HTML)
