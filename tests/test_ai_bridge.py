@@ -143,7 +143,7 @@ class MagpieWiringContractTests(unittest.TestCase):
 
     def test_page_defaults_to_the_local_bridge(self):
         self.assertIn("const AI_MAGPIE_BASE = 'http://127.0.0.1:3435/v1';", self.html)
-        self.assertIn("const AI_MAGPIE_MODEL = 'workbuddy-ai/deepseek-v4.1-flash-sg';", self.html)
+        self.assertIn("const AI_MAGPIE_MODEL = 'workbuddy-ai/deepseek-v4.1-flash';", self.html)
 
     def test_panel_detects_the_bridge_and_lists_router_models(self):
         self.assertIn("async function aiProbeMagpie()", self.html)

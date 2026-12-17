@@ -192,7 +192,7 @@
             <div class="ai-actions"><button id="aiMagpieBtn" class="ai-btn ai-btn-accent" type="button">用本机 Magpie</button></div>
             <div class="ai-hint" id="aiMagpieState">正在检测本机 AI 桥…</div>
             <label>API Base<input id="aiBase" type="text" placeholder="http://127.0.0.1:3435/v1" autocomplete="off" spellcheck="false"></label>
-            <label>模型<input id="aiModel" type="text" list="aiModelList" placeholder="workbuddy-ai/deepseek-v4.1-flash-sg" autocomplete="off" spellcheck="false"></label>
+            <label>模型<input id="aiModel" type="text" list="aiModelList" placeholder="留空自动选择" autocomplete="off" spellcheck="false"></label>
             <datalist id="aiModelList"></datalist>
             <label>API Key<input id="aiKey" type="password" placeholder="本机 Magpie 可留空" autocomplete="off"></label>
             <div class="ai-actions"><button id="aiSaveCfg" class="ai-btn" type="button">保存到本机</button><button id="aiClearCfg" class="ai-btn" type="button">清除</button></div>
@@ -513,7 +513,7 @@
   }
 
   /* ── AI 盯盘：本地指标引擎 + 可选大模型解读 ───────────────── */
-  const AI = { minGap: 4000, lastRun: 0, timer: null, alertsOn: false, seen: new Set(), lastVerdict: null, log: [], warm: false, audio: null, magpie: { ready: false, models: [] } };
+  const AI = { minGap: 4000, lastRun: 0, timer: null, alertsOn: false, seen: new Set(), lastVerdict: null, log: [], warm: false, audio: null, magpie: { models: [] } };
   const AI_VERDICTS = [
     { min: 45, key: 'sb', label: '强势偏多' }, { min: 15, key: 'b', label: '偏多' },
     { min: -15, key: 'n', label: '中性观望' }, { min: -45, key: 's', label: '偏空' },
@@ -521,7 +521,8 @@
   ];
   const AI_STORE_KEY = 'meme6.ai.settings';
   const AI_MAGPIE_BASE = 'http://127.0.0.1:3435/v1';
-  const AI_MAGPIE_MODEL = 'workbuddy-ai/deepseek-v4.1-flash-sg';
+  const AI_MAGPIE_MODEL = 'workbuddy-ai/deepseek-v4.1-flash';
+  const AI_MAGPIE_LEGACY_MODEL = 'workbuddy-ai/deepseek-v4.1-flash-sg';
   const aiStore = {
     read() { try { return JSON.parse(localStorage.getItem(AI_STORE_KEY) || '{}'); } catch { return {}; } },
     write(patchObj) { try { localStorage.setItem(AI_STORE_KEY, JSON.stringify({ ...this.read(), ...patchObj })); } catch {} },
@@ -733,9 +734,17 @@
 
   function aiResolveConfig() {
     const cfg = aiStore.read();
-    const base = (cfg.base || (AI.magpie.ready ? AI_MAGPIE_BASE : '')).replace(/\/+$/, '');
-    const model = cfg.model || (AI.magpie.ready ? AI_MAGPIE_MODEL : 'gpt-4o-mini');
+    const base = (cfg.base || AI_MAGPIE_BASE).replace(/\/+$/, '');
+    const model = cfg.model || (base === AI_MAGPIE_BASE ? '' : 'gpt-4o-mini');
     return { base, model, key: cfg.key || '' };
+  }
+
+  function aiDefaultMagpieModel() {
+    const models = AI.magpie.models;
+    return models.find(m => m.id === AI_MAGPIE_MODEL)?.id
+      || models.find(m => m.id === 'workbuddy-ai/hy4flash-free')?.id
+      || models.find(m => m.id.startsWith('workbuddy-ai/'))?.id
+      || '';
   }
 
   async function aiProbeMagpie() {
@@ -746,22 +755,31 @@
       const health = await hres.json().catch(() => ({}));
       if (!hres.ok || !health.magpie) throw new Error(health.detail || 'Magpie 未运行');
       const mres = await fetch(AI_MAGPIE_BASE + '/models', { cache: 'no-store' });
-      const data = mres.ok ? await mres.json() : { data: [] };
-      AI.magpie.models = (data.data || []).map(m => ({ id: m.id, name: m.display_name || m.id }));
-      AI.magpie.ready = true;
+      if (!mres.ok) throw new Error(`Magpie 模型列表请求失败（HTTP ${mres.status}）`);
+      const data = await mres.json();
+      AI.magpie.models = data.data.filter(m => typeof m.id === 'string' && m.id)
+        .map(m => ({ id: m.id, name: m.display_name || m.id }));
       if (el) { el.textContent = `已连接本机 Magpie 路由 · ${AI.magpie.models.length} 个模型`; el.className = 'ai-hint'; }
       $('aiModelList').innerHTML = AI.magpie.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+      const cfg = aiResolveConfig();
+      if (cfg.base === AI_MAGPIE_BASE && cfg.model === AI_MAGPIE_LEGACY_MODEL
+          && !AI.magpie.models.some(m => m.id === cfg.model)) {
+        aiStore.write({ model: '' });
+        if ($('aiModel').value === cfg.model) $('aiModel').value = '';
+      }
+      $('aiModel').placeholder = aiDefaultMagpieModel() || '留空自动选择';
       return true;
     } catch (e) {
-      AI.magpie.ready = false;
-      if (el) { el.textContent = '未检测到本机 AI 桥：双击 meme6-ai-bridge.command 后刷新本页'; el.className = 'ai-hint warn'; }
+      AI.magpie.models = [];
+      $('aiModelList').innerHTML = '';
+      $('aiModel').placeholder = '留空自动选择';
+      if (el) { el.textContent = '本机 Magpie 连接失败：' + brief(e.message); el.className = 'ai-hint warn'; }
       return false;
     }
   }
 
   async function aiExplain() {
     const cfg = aiResolveConfig();
-    if (!cfg.base) { $('aiSettings').hidden = false; aiHint('先启动本机 AI 桥（双击 meme6-ai-bridge.command）并点「用本机 Magpie」，或手动填写 API Base。', true); return; }
     if (!cfg.key && !aiIsLoopback(cfg.base)) { $('aiSettings').hidden = false; aiHint('远程接口需要填写 API Key（只存本机）。', true); return; }
     const f = aiSnapshot();
     if (!f) { aiHint('行情样本不足，暂无法生成解读。', true); return; }
@@ -796,6 +814,17 @@
     };
     try {
       const base = cfg.base;
+      if (base === AI_MAGPIE_BASE && (!cfg.model || cfg.model === AI_MAGPIE_LEGACY_MODEL)) {
+        if (!await aiProbeMagpie()) {
+          $('aiSettings').hidden = false;
+          throw new Error('无法读取本机 Magpie 模型列表，请检查本机 AI 桥和 Magpie。');
+        }
+        if (!AI.magpie.models.some(m => m.id === cfg.model)) cfg.model = aiDefaultMagpieModel();
+        if (!cfg.model) {
+          $('aiSettings').hidden = false;
+          throw new Error('Magpie 未启用 WorkBuddy 模型，请在设置中选择已启用的模型。');
+        }
+      }
       const headers = { 'Content-Type': 'application/json' };
       if (cfg.key) headers.Authorization = 'Bearer ' + cfg.key;
       const res = await fetch(base + '/chat/completions', {
@@ -817,8 +846,8 @@
       $('aiLlmText').textContent = text;
       $('aiLlmMeta').textContent = cfg.model + ' · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
     } catch (e) {
-      const localHint = aiIsLoopback(cfg.base) ? '（本机桥未启动？双击 meme6-ai-bridge.command）' : '（检查 Base/Key，或该接口是否允许浏览器跨域）';
-      aiHint('大模型解读失败：' + brief(e.message) + localHint, true);
+      const remoteHint = aiIsLoopback(cfg.base) ? '' : '（检查 Base、Key 和跨域设置）';
+      aiHint('大模型解读失败：' + brief(e.message) + remoteHint, true);
     } finally {
       btn.disabled = false; btn.textContent = label;
     }
@@ -846,14 +875,14 @@
     $('aiLlmBtn').addEventListener('click', aiExplain);
     $('aiGear').addEventListener('click', () => { $('aiSettings').hidden = !$('aiSettings').hidden; });
     $('aiMagpieBtn').addEventListener('click', async () => {
-      const ok = AI.magpie.ready || await aiProbeMagpie();
-      const models = AI.magpie.models;
-      const pick = models.some(m => m.id === AI_MAGPIE_MODEL) ? AI_MAGPIE_MODEL : (models[0]?.id || AI_MAGPIE_MODEL);
       $('aiBase').value = AI_MAGPIE_BASE;
-      $('aiModel').value = pick;
+      $('aiModel').value = '';
       $('aiKey').value = '';
-      aiStore.write({ base: AI_MAGPIE_BASE, model: pick, key: '' });
-      aiHint(ok ? `已切换到本机 Magpie · ${pick}` : '已填入本机地址，但桥未启动：先双击 meme6-ai-bridge.command。', !ok);
+      aiStore.write({ base: AI_MAGPIE_BASE, model: '', key: '' });
+      const ok = await aiProbeMagpie();
+      const model = aiDefaultMagpieModel();
+      const hint = model ? `已切换到本机 Magpie · 自动选择 ${model}` : '请选择一个已启用的模型。';
+      aiHint(ok ? hint : '已填入本机地址，请检查本机 AI 桥和 Magpie。', !ok || !model);
     });
     $('aiSaveCfg').addEventListener('click', () => {
       aiStore.write({ base: $('aiBase').value.trim(), model: $('aiModel').value.trim(), key: $('aiKey').value.trim() });

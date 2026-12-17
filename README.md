@@ -24,7 +24,7 @@
 
 为什么要这一层桥：Magpie 只对「Settings → Network and sharing → Web pages」里登记的网页放行，未登记的 Origin 直接 403，且不返回 CORS 头；GitHub Pages 是 https 页面，访问 `http://127.0.0.1` 还要过私有网络预检。桥只监听回环地址、只转发 `/v1/*`、剥掉浏览器 Origin，不保存也不注入任何密钥。
 
-默认模型 `workbuddy-ai/deepseek-v4.1-flash-sg`（快、不吃 ChatGPT 小号额度）；切到 `codex/*` 会消耗小号额度。不想用桥，也可以在 Magpie 设置里把 `https://gty198.github.io` 加入网页白名单，用网关密钥直连 `http://127.0.0.1:3425/v1`。
+模型留空时，页面会从本机 Magpie 已启用的模型中优先选择 `workbuddy-ai/deepseek-v4.1-flash`，其次是 `workbuddy-ai/hy4flash-free`。也可在 Magpie 设置里把 `https://gty198.github.io` 加入网页白名单，用网关密钥直连 `http://127.0.0.1:3425/v1`。
 
 ## 本地预览
 
